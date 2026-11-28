@@ -18,7 +18,7 @@ import { useAuthStore } from '@/store/auth';
 import { FairpayLogo } from '@/components/FairpayLogo';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { PaymentBrandLogo, type BrandType } from '@/components/PaymentBrandLogo';
-import { COUNTRY_CODES, type CountryCode } from '@/lib/countryCodes';
+import { COUNTRY_CODES, detectDeviceCountry, type CountryCode } from '@/lib/countryCodes';
 import { CURRENCIES, type CurrencyCode } from '@/lib/currency';
 import { space } from '@/theme/tokens';
 
@@ -44,7 +44,7 @@ export default function ProfileSetupScreen() {
   const [name, setName] = useState(existingName || session?.user?.user_metadata?.name || '');
   const [complementaryPhone, setComplementaryPhone] = useState(existingPhone.replace(/^\+91/, '').trim());
   const [complementaryEmail, setComplementaryEmail] = useState(authenticatedEmail || '');
-  const [selectedCountry, setSelectedCountry] = useState<CountryCode>(COUNTRY_CODES[0]);
+  const [selectedCountry, setSelectedCountry] = useState<CountryCode>(() => detectDeviceCountry());
   const [countryPickerVisible, setCountryPickerVisible] = useState(false);
 
   // Settlement Rail State
@@ -447,8 +447,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   heading: {
-    fontSize: 27,
-    fontWeight: '300', // Apple SF Pro Display Light
+    fontSize: 23,
+    fontWeight: '400', // Apple SF Pro Display Light
     letterSpacing: -0.7,
     marginBottom: 6,
   },

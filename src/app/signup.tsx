@@ -489,7 +489,7 @@ export default function SignupScreen() {
                 </Pressable>
               </View>
 
-              <Text style={{ fontSize: 11.5, color: c.textTertiary, fontWeight: '300', marginBottom: 8, marginLeft: 2 }}>
+              <Text style={{ fontSize: 11.5, color: c.textTertiary, fontWeight: '400', marginBottom: 8, marginLeft: 2 }}>
                 Pick your preferred app & handle for 1-tap WhatsApp settlement.
               </Text>
 
@@ -727,15 +727,15 @@ const styles = StyleSheet.create({
     marginBottom: space.xl,
   },
   title: {
-    fontSize: 27,
-    fontWeight: '300', // Apple SF Pro Display Light
+    fontSize: 23,
+    fontWeight: '400', // Apple SF Pro Display Light
     letterSpacing: -0.6,
     textAlign: 'center',
     marginBottom: 6,
   },
   subtitle: {
     fontSize: 13.5,
-    fontWeight: '300',
+    fontWeight: '400',
     textAlign: 'center',
     lineHeight: 19,
     letterSpacing: -0.1,
@@ -879,12 +879,12 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 20,
-    fontWeight: '300',
+    fontWeight: '400',
     letterSpacing: -0.4,
   },
   modalSubtitle: {
     fontSize: 13,
-    fontWeight: '300',
+    fontWeight: '400',
     lineHeight: 18,
     marginBottom: 16,
     letterSpacing: -0.1,

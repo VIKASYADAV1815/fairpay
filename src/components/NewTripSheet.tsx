@@ -334,7 +334,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   inputCard: { paddingVertical: 4, paddingHorizontal: space.lg },
-  input: { fontSize: 22, fontWeight: '300', letterSpacing: -0.4, paddingVertical: space.md },
+  input: { fontSize: 20, fontWeight: '400', letterSpacing: -0.4, paddingVertical: space.md },
   purposeInput: { fontSize: 16, fontWeight: '400', letterSpacing: -0.2, paddingVertical: space.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: {

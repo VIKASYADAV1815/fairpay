@@ -506,7 +506,7 @@ const styles = StyleSheet.create({
   },
   greeting: {
     ...type.largeTitle,
-    fontSize: 28,
+    fontSize: 24,
     lineHeight: 34,
     fontWeight: '600', // Lil bolder greeting as requested ("Good evening, Vikas")
     letterSpacing: -0.5,
@@ -515,7 +515,7 @@ const styles = StyleSheet.create({
     ...type.body,
     fontSize: 13.5,
     lineHeight: 20,
-    fontWeight: '300', // Thinner contrast
+    fontWeight: '400', // Thinner contrast
     letterSpacing: -0.1,
     marginTop: 4,
   },
@@ -529,7 +529,7 @@ const styles = StyleSheet.create({
   authBody: {
     ...type.footnote,
     fontSize: 13,
-    fontWeight: '300',
+    fontWeight: '400',
     lineHeight: 18,
     letterSpacing: -0.1,
     marginTop: 4,
@@ -577,7 +577,7 @@ const styles = StyleSheet.create({
   askBody: {
     ...type.caption1,
     fontSize: 12,
-    fontWeight: '300',
+    fontWeight: '400',
     marginTop: 2,
   },
   actions: { flexDirection: 'row', gap: space.sm, marginBottom: space.md },

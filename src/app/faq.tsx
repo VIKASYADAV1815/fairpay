@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
   backButton: { padding: 4 },
   headerTitle: { ...type.headline, fontSize: 17 },
   content: { padding: space.xl },
-  title: { ...type.largeTitle, fontSize: 26, marginBottom: space.xs },
+  title: { ...type.largeTitle, fontSize: 23, marginBottom: space.xs },
   sub: { ...type.body, fontSize: 15, lineHeight: 22, marginBottom: space.xl },
   faqList: { gap: space.md },
   faqCard: {

@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
   versionText: { fontSize: 12, fontWeight: '700' },
   heroHeadline: {
     ...type.largeTitle,
-    fontSize: 22,
+    fontSize: 20,
     textAlign: 'center',
     lineHeight: 30,
     marginTop: space.xs,

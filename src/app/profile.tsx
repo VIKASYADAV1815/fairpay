@@ -430,20 +430,20 @@ const styles = StyleSheet.create({
     letterSpacing: -0.1,
   },
   name: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '600',
     letterSpacing: -0.5,
     marginTop: space.sm,
   },
   hint: {
     fontSize: 13,
-    fontWeight: '300',
+    fontWeight: '400',
     letterSpacing: -0.1,
     marginTop: 4,
   },
   hintLeft: {
     fontSize: 12.5,
-    fontWeight: '300',
+    fontWeight: '400',
     letterSpacing: -0.1,
     marginBottom: space.sm,
     marginLeft: 4,
@@ -511,7 +511,7 @@ const styles = StyleSheet.create({
   },
   footnote: {
     fontSize: 12,
-    fontWeight: '300',
+    fontWeight: '400',
     letterSpacing: -0.1,
     textAlign: 'center',
     marginTop: space.md,

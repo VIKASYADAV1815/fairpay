@@ -322,8 +322,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   heading: {
-    fontSize: 27,
-    fontWeight: '300', // Apple SF Pro Display Light
+    fontSize: 23,
+    fontWeight: '400', // Apple SF Pro Display Light
     letterSpacing: -0.7,
     marginBottom: 6,
   },

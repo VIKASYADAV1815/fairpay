@@ -353,8 +353,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: space.xl },
   banner: { marginBottom: space.xl },
   bannerEyebrow: { fontSize: 11, fontWeight: '500', letterSpacing: 0.5 },
-  bannerTitle: { fontSize: 20, fontWeight: '300', letterSpacing: -0.3, marginTop: 6 },
-  bannerBody: { fontSize: 13, fontWeight: '300', lineHeight: 18, marginTop: 4, opacity: 0.85 },
+  bannerTitle: { fontSize: 20, fontWeight: '400', letterSpacing: -0.3, marginTop: 6 },
+  bannerBody: { fontSize: 13, fontWeight: '400', lineHeight: 18, marginTop: 4, opacity: 0.85 },
   authRow: { flexDirection: 'row', gap: space.sm, marginTop: space.lg },
   authBtn: { flex: 1, borderRadius: 14, paddingVertical: 12, alignItems: 'center' },
   authBtnGhost: {

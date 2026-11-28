@@ -2,7 +2,7 @@
  * Fairpay design system
  * - Apple soft fills, no borders
  * - Accent neon: #b2ff24 (from logo.svg)
- * - Type: iOS SF Pro scale (Bold hierarchy)
+ * - Type: system font, clear weight steps
  */
 export const colors = {
   bg: '#FFFFFF',
@@ -11,8 +11,8 @@ export const colors = {
   fillSecondary: '#E5E5EA',
   card: '#FFFFFF',
   text: '#000000',
-  textSecondary: '#8E8E93',
-  textTertiary: '#AEAEB2',
+  textSecondary: '#636366',
+  textTertiary: '#8E8E93',
   /** Brand neon — matches src/logo.svg */
   accent: '#B2FF24',
   accentSoft: '#EEFFC8',
@@ -41,84 +41,84 @@ export const space = {
   xxxl: 32,
 } as const;
 
-/** iOS Typography — Apple SF Pro hierarchy (Crisp headings, thin airy body) */
+/** Type scale on the system font. Nothing lighter than 400: thin text is hard to read on Android. */
 export const type = {
   largeTitle: {
-    fontSize: 32,
-    lineHeight: 38,
-    fontWeight: '600' as const, // Heading — crisp, confident
-    letterSpacing: -0.6,
-  },
-  title1: {
-    fontSize: 26,
-    lineHeight: 32,
-    fontWeight: '600' as const,
-    letterSpacing: -0.5,
-  },
-  title2: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: '600' as const,
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '700' as const,
     letterSpacing: -0.4,
   },
-  title3: {
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: '500' as const,
+  title1: {
+    fontSize: 23,
+    lineHeight: 29,
+    fontWeight: '700' as const,
     letterSpacing: -0.3,
   },
-  headline: {
-    fontSize: 16,
-    lineHeight: 22,
+  title2: {
+    fontSize: 20,
+    lineHeight: 26,
     fontWeight: '600' as const,
     letterSpacing: -0.2,
+  },
+  title3: {
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '600' as const,
+    letterSpacing: -0.15,
+  },
+  headline: {
+    fontSize: 15.5,
+    lineHeight: 21,
+    fontWeight: '600' as const,
+    letterSpacing: -0.1,
   },
   body: {
     fontSize: 15,
     lineHeight: 22,
-    fontWeight: '300' as const, // Thinner, airy, minimal
-    letterSpacing: -0.15,
+    fontWeight: '400' as const,
+    letterSpacing: 0,
   },
   callout: {
     fontSize: 14,
     lineHeight: 20,
     fontWeight: '400' as const,
-    letterSpacing: -0.1,
+    letterSpacing: 0,
   },
   subheadline: {
-    fontSize: 14.5,
+    fontSize: 14,
     lineHeight: 20,
-    fontWeight: '400' as const,
-    letterSpacing: -0.15,
+    fontWeight: '500' as const,
+    letterSpacing: 0,
   },
   footnote: {
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 18,
     fontWeight: '400' as const,
-    letterSpacing: -0.05,
+    letterSpacing: 0,
   },
   caption1: {
-    fontSize: 11.5,
+    fontSize: 12,
     lineHeight: 16,
-    fontWeight: '300' as const,
+    fontWeight: '400' as const,
     letterSpacing: 0,
   },
   caption2: {
     fontSize: 11,
     lineHeight: 14,
-    fontWeight: '500' as const,
-    letterSpacing: 0.04,
+    fontWeight: '600' as const,
+    letterSpacing: 0.1,
   },
   hero: {
-    fontSize: 48,
-    lineHeight: 54,
-    fontWeight: '500' as const,
-    letterSpacing: -1.2,
+    fontSize: 40,
+    lineHeight: 46,
+    fontWeight: '700' as const,
+    letterSpacing: -0.8,
   },
   heroCents: {
-    fontSize: 26,
-    lineHeight: 32,
-    fontWeight: '300' as const,
-    letterSpacing: -0.5,
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '500' as const,
+    letterSpacing: -0.2,
   },
 };

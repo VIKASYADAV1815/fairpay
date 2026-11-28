@@ -449,10 +449,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space.lg,
   },
-  rupee: { fontSize: 26, fontWeight: '300', marginRight: 4 },
+  rupee: { fontSize: 23, fontWeight: '400', marginRight: 4 },
   amountInput: {
-    fontSize: 26,
-    fontWeight: '300',
+    fontSize: 23,
+    fontWeight: '400',
     letterSpacing: -0.4,
     flex: 1,
     paddingVertical: space.md,

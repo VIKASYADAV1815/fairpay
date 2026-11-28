@@ -44,7 +44,6 @@ export function SyncingBadge() {
   const outboxError = useOutbox((st) => st.lastError);
 
   if (status === 'idle') return null;
-  const label = status === 'offline' ? 'Will sync when online' : undefined;
 
   const config = {
     syncing: {
@@ -89,7 +88,7 @@ export function SyncingBadge() {
         <Ionicons name={config.icon!} size={14} color={config.color} />
       )}
       <Text style={[styles.text, { color: config.color }]}>
-        {label ?? config.text}
+        {config.text}
       </Text>
     </MotiView>
   );

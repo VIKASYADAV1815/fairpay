@@ -115,14 +115,14 @@ const styles = StyleSheet.create({
     letterSpacing: 0.1,
   },
   title: {
-    fontSize: 27,
-    fontWeight: '300',
+    fontSize: 23,
+    fontWeight: '400',
     letterSpacing: -0.6,
     marginBottom: space.sm,
   },
   lead: {
     fontSize: 13.5,
-    fontWeight: '300',
+    fontWeight: '400',
     lineHeight: 20,
     letterSpacing: -0.1,
     marginBottom: space.xl,
@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   },
   sectionBody: {
     fontSize: 13.5,
-    fontWeight: '300',
+    fontWeight: '400',
     lineHeight: 21,
     letterSpacing: -0.1,
   },

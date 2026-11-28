@@ -406,8 +406,8 @@ const styles = StyleSheet.create({
     marginBottom: 36,
   },
   heading: {
-    fontSize: 27,
-    fontWeight: '300', // Thin Apple SF Pro Display typography
+    fontSize: 23,
+    fontWeight: '400', // Thin Apple SF Pro Display typography
     letterSpacing: -0.7,
     marginBottom: 8,
   },
@@ -435,7 +435,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     borderWidth: 1.5,
     fontSize: 19,
-    fontWeight: '300', // Refined thin numeric typography
+    fontWeight: '400', // Refined thin numeric typography
     textAlign: 'center',
     letterSpacing: -0.5,
   },

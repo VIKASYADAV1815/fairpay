@@ -1244,7 +1244,7 @@ const styles = StyleSheet.create({
     ...type.caption1,
     marginTop: 4,
     textAlign: 'center',
-    fontWeight: '300',
+    fontWeight: '400',
   },
   list: { gap: space.sm },
   groupHeader: {

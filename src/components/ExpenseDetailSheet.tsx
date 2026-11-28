@@ -395,7 +395,7 @@ const styles = StyleSheet.create({
   expenseTitle: {
     ...type.title2,
     fontWeight: '800',
-    fontSize: 22,
+    fontSize: 20,
     lineHeight: 28,
   },
   tagBadge: {
@@ -411,7 +411,7 @@ const styles = StyleSheet.create({
   },
   expenseAmount: {
     ...type.largeTitle,
-    fontSize: 26,
+    fontSize: 23,
     fontWeight: '800',
   },
   summaryDivider: {
