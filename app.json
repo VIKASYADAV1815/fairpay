@@ -66,6 +66,12 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "b7543a17-9621-4057-8824-a69a95d200d6"
+      }
+    },
+    "owner": "vikasyadav1518"
   }
 }
