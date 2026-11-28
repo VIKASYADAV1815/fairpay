@@ -158,11 +158,8 @@ async function loadMemberAvatars(
       }
 
       const customAvatar = (m as any).avatar || (m as any).photoUrl;
-      const targetUrl =
-        customAvatar ||
-        (isCurrentUser && currentUserAvatarUrl
-          ? currentUserAvatarUrl
-          : `https://i.pravatar.cc/150?u=${encodeURIComponent(m.id || m.name)}`);
+      const targetUrl = customAvatar || (isCurrentUser ? currentUserAvatarUrl : undefined);
+      if (!targetUrl) return;
 
       try {
         const b64 = await fetchImageBase64(targetUrl, 2000);
@@ -185,48 +182,6 @@ async function loadMemberAvatars(
     memberAvatars,
     userAvatar: loadedUserAvatar,
   };
-}
-
-/* ═══ Upload local receipt to get a clickable public https:// URL for the PDF ═══ */
-async function getPublicReceiptUrl(uri: string, b64?: string): Promise<string> {
-  if (uri.startsWith('http://') || uri.startsWith('https://')) {
-    return uri;
-  }
-  try {
-    const formData = new FormData();
-    if (b64 && b64.startsWith('data:')) {
-      const parts = b64.split(',');
-      const mime = parts[0].match(/:(.*?);/)?.[1] || 'image/jpeg';
-      const binary = atob(parts[1]);
-      const array = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        array[i] = binary.charCodeAt(i);
-      }
-      const blob = new Blob([array], { type: mime });
-      formData.append('file', blob, 'receipt.jpg');
-    } else {
-      formData.append('file', {
-        uri,
-        type: 'image/jpeg',
-        name: 'receipt.jpg',
-      } as any);
-    }
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
-    const res = await fetch('https://tmpfiles.org/api/v1/upload', {
-      method: 'POST',
-      body: formData,
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    const json = await res.json();
-    if (json?.data?.url) {
-      return json.data.url.replace('tmpfiles.org/', 'tmpfiles.org/dl/');
-    }
-  } catch (err) {
-    console.log('[Report] Could not upload receipt link:', err);
-  }
-  return uri;
 }
 
 export async function shareTripPdf(trip: Trip) {
@@ -258,8 +213,6 @@ export async function shareTripPdf(trip: Trip) {
         try {
           const b64 = await fetchImageBase64(e.receiptUri!, 2000);
           receiptThumbnails[e.id] = b64;
-          const httpUrl = await getPublicReceiptUrl(e.receiptUri!, b64);
-          receiptHttpUrls[e.id] = httpUrl;
         } catch {
           // ignore
         }

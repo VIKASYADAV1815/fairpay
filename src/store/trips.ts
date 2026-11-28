@@ -16,6 +16,7 @@ import { fromLegacyUpi, primaryHandle } from '@/lib/payments';
 import { newId } from '@/lib/ids';
 import { useOutbox } from '@/lib/db/outbox';
 import * as R from '@/lib/db/remote';
+import { settleAction } from '@/lib/settle';
 
 // ------------------------------------------------------------------ types
 
@@ -91,6 +92,8 @@ export type PaidTransfer = {
   toId: string;
   amount: number;
   paidAt: string;
+  /** the payer says it's paid; not counted until the receiver confirms */
+  pending?: boolean;
 };
 
 export type Trip = {
@@ -170,7 +173,10 @@ type TripStore = {
   /** @deprecated use joinByInviteCodeAsync */
   joinByInviteCode: (code: string, yourName?: string) => Trip | null;
 
-  markTransferPaid: (tripId: string, data: { fromId: string; toId: string; amount: number }) => void;
+  /** false when this payment isn't mine to record */
+  markTransferPaid: (tripId: string, data: { fromId: string; toId: string; amount: number }) => boolean;
+  /** Receiver confirms (true) or rejects (false) a pending payment */
+  confirmTransfer: (tripId: string, paidId: string, accept: boolean) => void;
   unmarkTransferPaid: (tripId: string, paidId: string) => void;
 
   getTripTotal: (tripId: string) => number;
@@ -628,16 +634,34 @@ export const useTripStore = create<TripStore>()(
 
       markTransferPaid: (tripId, data) => {
         const trip = get().trips.find((t) => t.id === tripId);
-        if (!trip) return;
+        if (!trip) return false;
+        const action = settleAction(trip, data.fromId, data.toId);
+        if (!action) return false;
         const t: PaidTransfer = {
           id: newId(),
           fromId: data.fromId,
           toId: data.toId,
           amount: roundMoney(data.amount, trip.currency),
           paidAt: new Date().toISOString(),
+          pending: action === 'claim' || undefined,
         };
         mapTrip(set, tripId, (x) => ({ ...x, paidTransfers: [...x.paidTransfers, t] }));
         enqueue({ kind: 'addSettlement', args: [tripId, t] }, tripId);
+        kick();
+        return true;
+      },
+
+      confirmTransfer: (tripId, paidId, accept) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        const p = trip?.paidTransfers.find((x) => x.id === paidId);
+        if (!trip || !p?.pending || settleAction(trip, p.fromId, p.toId) !== 'record') return;
+        mapTrip(set, tripId, (x) => ({
+          ...x,
+          paidTransfers: accept
+            ? x.paidTransfers.map((y) => (y.id === paidId ? { ...y, pending: undefined } : y))
+            : x.paidTransfers.filter((y) => y.id !== paidId),
+        }));
+        enqueue({ kind: 'confirmSettlement', args: [paidId, accept] }, tripId);
         kick();
       },
 

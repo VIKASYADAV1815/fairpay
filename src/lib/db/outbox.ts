@@ -24,6 +24,7 @@ export type Op =
   | { kind: 'setSplitStatus'; args: Parameters<typeof R.setSplitStatus> }
   | { kind: 'addSettlement'; args: Parameters<typeof R.addSettlement> }
   | { kind: 'deleteSettlement'; args: [string] }
+  | { kind: 'confirmSettlement'; args: [string, boolean] }
   | { kind: 'updateProfile'; args: Parameters<typeof R.updateMyProfile> };
 
 export type QueuedOp = Op & { id: string; tripId?: string; tries: number; queuedAt: string };
@@ -54,6 +55,7 @@ async function run(op: Op): Promise<unknown> {
     case 'setSplitStatus': return R.setSplitStatus(...op.args);
     case 'addSettlement': return R.addSettlement(...op.args);
     case 'deleteSettlement': return R.deleteSettlement(...op.args);
+    case 'confirmSettlement': return R.confirmSettlement(...op.args);
     case 'updateProfile': return R.updateMyProfile(...op.args);
   }
 }

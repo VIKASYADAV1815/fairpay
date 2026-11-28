@@ -493,11 +493,21 @@ export default function TripScreen() {
     );
   };
   const confirmDeleteGroup = () => {
+    const myNet = balances.find((b) => b.memberId === trip.myMemberId)?.net ?? 0;
+    const someoneOwes = balances.some((b) => Math.abs(b.net) > 0.009);
+    let warning = '';
+    if (iAmOwner && someoneOwes) {
+      warning = 'Some balances are not settled yet.\n\n';
+    } else if (!iAmOwner && Math.abs(myNet) > 0.009) {
+      const what = myNet < 0 ? 'You still owe' : 'You are still owed';
+      warning = `${what} ${formatMoney(Math.abs(myNet), trip.currency)}. Settle up first if you can.\n\n`;
+    }
     Alert.alert(
       iAmOwner ? 'Delete group?' : 'Leave group?',
-      iAmOwner
-        ? `Delete “${trip.name}” and all its expenses for everyone?`
-        : `You will no longer see “${trip.name}”. Your expenses stay for the others.`,
+      warning +
+        (iAmOwner
+          ? `Delete “${trip.name}” and all its expenses for everyone?`
+          : `You will no longer see “${trip.name}”. Your expenses stay for the others.`),
       [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -644,6 +654,21 @@ export default function TripScreen() {
             ))}
           </View>
         )}
+
+        {/* Settle-up payments waiting for my confirmation */}
+        {trip.paidTransfers
+          .filter((p) => p.pending && p.toId === trip.myMemberId)
+          .map((p) => (
+            <Pressable key={p.id} onPress={() => router.push({ pathname: '/settle/[id]', params: { id: trip.id } })}>
+              <SoftCard style={{ marginBottom: space.md }}>
+                <Text style={{ ...type.headline, color: c.text }}>Payment to confirm</Text>
+                <Text style={{ ...type.footnote, color: c.textSecondary }}>
+                  {trip.members.find((m) => m.id === p.fromId)?.name ?? 'Someone'} says they paid you{' '}
+                  {formatMoney(p.amount, trip.currency)}. Tap to check.
+                </Text>
+              </SoftCard>
+            </Pressable>
+          ))}
 
         {/* Smart Unpaid Nudge Banners */}
         {overdueExpenses.length > 0 && (

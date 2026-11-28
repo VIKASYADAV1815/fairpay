@@ -17,7 +17,7 @@ import { FadeIn } from '@/components/FadeIn';
 import { SettledUp } from '@/assets/illustrations';
 import { useTripStore } from '@/store/trips';
 import { useColors, useThemeStore } from '@/store/theme';
-import { computeBalances, minimizeTransfers, type Transfer } from '@/lib/settle';
+import { computeBalances, minimizeTransfers, settleAction, type Transfer } from '@/lib/settle';
 import {
   buildPayLink,
   buildWhatsAppSettleMessage,
@@ -43,14 +43,24 @@ export default function SettleScreen() {
     () => (trip ? computeBalances(trip.members, trip.expenses, trip.paidTransfers) : []),
     [trip],
   );
-  const unpaid = useMemo(() => minimizeTransfers(balances), [balances]);
-  const paid = useMemo<(Transfer & { paidId: string })[]>(
+  // "who pays whom" treats pending payments as sent, so nobody is asked to pay twice
+  const unpaid = useMemo(
+    () =>
+      trip
+        ? minimizeTransfers(
+            computeBalances(trip.members, trip.expenses, trip.paidTransfers.map((p) => ({ ...p, pending: undefined }))),
+          )
+        : [],
+    [trip],
+  );
+  const recorded = useMemo<(Transfer & { paidId: string; pending?: boolean })[]>(
     () =>
       (trip?.paidTransfers ?? []).map((p) => {
         const from = trip!.members.find((m) => m.id === p.fromId);
         const to = trip!.members.find((m) => m.id === p.toId);
         return {
           paidId: p.id,
+          pending: p.pending,
           fromId: p.fromId,
           fromName: from?.name ?? 'Someone',
           toId: p.toId,
@@ -60,6 +70,8 @@ export default function SettleScreen() {
       }),
     [trip],
   );
+  const waiting = recorded.filter((p) => p.pending);
+  const paid = recorded.filter((p) => !p.pending);
   const transfers = unpaid;
 
   if (!trip) {
@@ -129,7 +141,16 @@ export default function SettleScreen() {
     }
   };
 
-  const allClear = transfers.length === 0 || unpaid.length === 0;
+  const { confirmTransfer } = useTripStore.getState();
+
+  /** payer, receiver, or anyone when the receiver isn't on the app */
+  const mine = (t: Transfer) => t.fromId === trip.myMemberId || settleAction(trip, t.fromId, t.toId) === 'record';
+  const paidLabel = (t: Transfer) => {
+    if (settleAction(trip, t.fromId, t.toId) === 'claim') return 'I paid';
+    return t.toId === trip.myMemberId ? 'Received' : 'Paid';
+  };
+
+  const allClear = unpaid.length === 0 && waiting.length === 0;
 
   return (
     <View style={[styles.screen, { backgroundColor: c.bg, paddingTop: insets.top }]}>
@@ -149,7 +170,7 @@ export default function SettleScreen() {
         <FadeIn>
           <Text style={[styles.heroLabel, { color: c.textSecondary }]}>{trip.name}</Text>
           <Text style={[styles.heroTitle, { color: c.text }]}>
-            {allClear ? 'All clear' : `${unpaid.length} left to pay`}
+            {allClear ? 'All clear' : unpaid.length ? `${unpaid.length} left to pay` : 'Waiting to confirm'}
           </Text>
           <Text style={[styles.heroSub, { color: c.textSecondary }]}>
             {paid.length > 0
@@ -195,7 +216,7 @@ export default function SettleScreen() {
         <Text style={[styles.section, { color: c.textSecondary, marginTop: space.xxl }]}>
           Who pays whom
         </Text>
-        {transfers.length === 0 ? (
+        {allClear ? (
           <View style={styles.settledBlock}>
             <SettledUp width={120} height={120} />
             <Text style={[styles.clearTitle, { color: c.text }]}>All Settled Up!</Text>
@@ -231,18 +252,71 @@ export default function SettleScreen() {
                     <Ionicons name="logo-whatsapp" size={18} color={c.accentInk} />
                     <Text style={[styles.notifyText, { color: c.accentInk }]}>Notify</Text>
                   </Pressable>
-                  <Pressable
-                    style={[styles.paidBtn, { backgroundColor: c.fill }]}
-                    onPress={() => togglePaid(t)}
-                  >
-                    <Ionicons name="checkmark-circle-outline" size={16} color={c.text} />
-                    <Text style={[styles.paidText, { color: c.text }]}>Paid</Text>
-                  </Pressable>
+                  {settleAction(trip, t.fromId, t.toId) ? (
+                    <Pressable
+                      style={[styles.paidBtn, { backgroundColor: c.fill }]}
+                      onPress={() => togglePaid(t)}
+                    >
+                      <Ionicons name="checkmark-circle-outline" size={16} color={c.text} />
+                      <Text style={[styles.paidText, { color: c.text }]}>{paidLabel(t)}</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               </SoftCard>
             </MotiView>
           ))
         )}
+
+        {waiting.length > 0 ? (
+          <>
+            <Text style={[styles.section, { color: c.textSecondary, marginTop: space.xxl }]}>
+              Waiting for confirmation
+            </Text>
+            {waiting.map((t) => {
+              const canConfirm = settleAction(trip, t.fromId, t.toId) === 'record';
+              return (
+                <SoftCard key={`w-${t.paidId}`} style={styles.transferCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.transferTitle, { color: c.text }]}>
+                      {t.fromName} → {t.toName}
+                    </Text>
+                    <Text style={[styles.transferAmt, { color: c.text }]}>
+                      {formatMoney(t.amount, trip.currency)}
+                    </Text>
+                    <Text style={[styles.transferMeta, { color: c.textSecondary }]}>
+                      {canConfirm ? `${t.fromName} says this is paid. Did it arrive?` : `${t.toName} needs to confirm`}
+                    </Text>
+                  </View>
+                  <View style={styles.actionsCol}>
+                    {canConfirm ? (
+                      <>
+                        <Pressable
+                          style={[styles.paidBtn, { backgroundColor: c.accent }]}
+                          onPress={() => confirmTransfer(trip.id, t.paidId, true)}
+                        >
+                          <Text style={[styles.paidText, { color: c.accentInk }]}>Received</Text>
+                        </Pressable>
+                        <Pressable
+                          style={[styles.paidBtn, { backgroundColor: c.fill }]}
+                          onPress={() => confirmTransfer(trip.id, t.paidId, false)}
+                        >
+                          <Text style={[styles.paidText, { color: c.text }]}>Not received</Text>
+                        </Pressable>
+                      </>
+                    ) : t.fromId === trip.myMemberId ? (
+                      <Pressable
+                        style={[styles.paidBtn, { backgroundColor: c.fill }]}
+                        onPress={() => unmarkTransferPaid(trip.id, t.paidId)}
+                      >
+                        <Text style={[styles.paidText, { color: c.text }]}>Cancel</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </SoftCard>
+              );
+            })}
+          </>
+        ) : null}
 
         {paid.length > 0 ? (
           <>
@@ -265,7 +339,7 @@ export default function SettleScreen() {
                       {formatMoney(t.amount, trip.currency)} · done
                     </Text>
                   </View>
-                  <Pressable onPress={() => togglePaid(t)} hitSlop={8}>
+                  <Pressable onPress={() => togglePaid(t)} disabled={!mine(t)} hitSlop={8}>
                     <Ionicons name="checkmark-circle" size={28} color={c.green} />
                   </Pressable>
                 </SoftCard>

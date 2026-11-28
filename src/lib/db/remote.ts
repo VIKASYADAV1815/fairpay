@@ -77,7 +77,10 @@ function mapExpense(e: Row, splits: Row[]): Expense {
 }
 
 function mapSettlement(s: Row): PaidTransfer {
-  return { id: s.id, fromId: s.from_member, toId: s.to_member, amount: Number(s.amount), paidAt: s.created_at };
+  return {
+    id: s.id, fromId: s.from_member, toId: s.to_member, amount: Number(s.amount), paidAt: s.created_at,
+    pending: s.confirmed_at === null || undefined,
+  };
 }
 
 /** All groups the signed-in user belongs to, fully loaded */
@@ -241,9 +244,14 @@ export async function addSettlement(tripId: string, t: PaidTransfer) {
   check(
     await supabase.from('settlements').upsert(
       { id: t.id, trip_id: tripId, from_member: t.fromId, to_member: t.toId, amount: t.amount },
-      { onConflict: 'id' },
+      // a retry must not change the row; the database decides if it needs confirming
+      { onConflict: 'id', ignoreDuplicates: true },
     ),
   );
+}
+
+export async function confirmSettlement(id: string, accept: boolean) {
+  check(await supabase.rpc('confirm_settlement', { p_id: id, p_accept: accept }));
 }
 
 export async function deleteSettlement(id: string) {

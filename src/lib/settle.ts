@@ -23,6 +23,24 @@ export type Transfer = {
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/**
+ * What I may do for a payment from → to:
+ *  'record' counts at once (I'm the receiver, or they aren't on the app)
+ *  'claim'  I'm paying: counts after the receiver confirms
+ *  null     not my payment
+ * The database enforces the same rule (settle_confirm migration).
+ */
+export function settleAction(
+  trip: { members: Member[]; myMemberId?: string },
+  fromId: string,
+  toId: string,
+): 'record' | 'claim' | null {
+  const receiver = trip.members.find((m) => m.id === toId);
+  if (!receiver) return null;
+  if (!receiver.userId || toId === trip.myMemberId) return 'record';
+  return fromId === trip.myMemberId ? 'claim' : null;
+}
+
 /** Amount of an expense (or a share of it) in the group currency */
 export function inGroupCurrency(amount: number, e: Pick<Expense, 'fxRate'>): number {
   return amount * (e.fxRate && e.fxRate > 0 ? e.fxRate : 1);
@@ -42,14 +60,15 @@ export function applySettlements(trip: {
   expenses: Expense[];
   paidTransfers: PaidTransfer[];
 }): Expense[] {
-  if (!trip.paidTransfers.length) return trip.expenses;
+  const done = trip.paidTransfers.filter((t) => !t.pending);
+  if (!done.length) return trip.expenses;
 
   const pool = new Map<string, number>();
-  for (const t of trip.paidTransfers) pool.set(t.fromId, (pool.get(t.fromId) ?? 0) + t.amount);
+  for (const t of done) pool.set(t.fromId, (pool.get(t.fromId) ?? 0) + t.amount);
 
-  const inSettleUp = new Set(trip.paidTransfers.flatMap((t) => [t.fromId, t.toId]));
+  const inSettleUp = new Set(done.flatMap((t) => [t.fromId, t.toId]));
   const clear = new Set(
-    computeBalances(trip.members, trip.expenses, trip.paidTransfers)
+    computeBalances(trip.members, trip.expenses, done)
       .filter((b) => Math.abs(b.net) <= 0.009 || (b.net > 0 && inSettleUp.has(b.memberId)))
       .map((b) => b.memberId),
   );
@@ -108,6 +127,7 @@ export function computeBalances(
     }
   }
   for (const t of transfers) {
+    if (t.pending) continue; // waiting for the receiver to confirm
     add(t.fromId, t.amount);
     add(t.toId, -t.amount);
   }

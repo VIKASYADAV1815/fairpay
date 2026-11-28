@@ -76,7 +76,7 @@ export default function PrivacyScreen() {
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: c.text }]}>6. Contact Us</Text>
           <Text style={[styles.sectionBody, { color: c.textSecondary }]}>
-            If you have questions about our privacy practices, contact us at <Text style={{ color: c.accent, fontWeight: '500' }}>privacy@fairpay.local</Text>.
+            For questions or data requests, use the developer contact shown on the Fairpay page on Google Play.
           </Text>
         </View>
       </ScrollView>
