@@ -273,6 +273,8 @@ export function ExpenseDetailSheet({
                             <Text style={[styles.statusPillText, { color: c.green }]}>
                               {isPayer
                                 ? 'Covered by payer'
+                                : split.covered
+                                ? 'Paid via Settle up'
                                 : split.paidAt
                                 ? `Paid on ${new Date(split.paidAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
                                 : 'Paid'}

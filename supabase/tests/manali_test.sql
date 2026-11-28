@@ -208,4 +208,34 @@ select pg_temp.check((select user_id is null from trip_members where id = 'ccccc
 select pg_temp.check(not exists (select 1 from auth.users where id = '00000000-0000-0000-0000-0000000000c3'),
                      'auth user removed');
 select pg_temp.check((select count(*) = 3 from expenses), 'expenses intact after account deletion');
+-- 12. Hardening: a member cannot take over a friend's money details
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
+set role authenticated;
+do $$ begin
+  begin
+    update trip_members set payment_methods = '[{"rail":"upi","handle":"evil@upi"}]'
+     where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+    raise exception 'FAIL: changed a friend''s pay method';
+  exception when raise_exception then
+    if sqlerrm like 'FAIL%' then raise; end if;
+    raise notice 'PASS: cannot change a friend''s pay method';
+  end;
+  begin
+    update trip_members set role = 'owner' where user_id = auth.uid();
+    raise exception 'FAIL: made self owner';
+  exception when raise_exception then
+    if sqlerrm like 'FAIL%' then raise; end if;
+    raise notice 'PASS: cannot change own role';
+  end;
+  begin
+    update expense_splits set status = 'paid' where member_id <> auth.uid();
+    raise exception 'FAIL: wrote a split directly';
+  exception when insufficient_privilege then raise notice 'PASS: splits cannot be written directly';
+  end;
+end $$;
+update expenses set deleted_at = now() where id = 'e0000000-0000-0000-0000-000000000002';
+select pg_temp.check((select deleted_at is not null from expenses where id = 'e0000000-0000-0000-0000-000000000002'),
+                     'members can still delete an expense');
+reset role;
+
 \echo ALL_TESTS_PASSED

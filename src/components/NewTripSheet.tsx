@@ -7,7 +7,7 @@ import {
   Pressable,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MotiView } from 'moti';
@@ -85,7 +85,7 @@ export function NewTripSheet({ visible, onClose, onCreate }: Props) {
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
       <KeyboardAvoidingView
         style={[styles.screen, { backgroundColor: c.bgGrouped }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <View style={styles.header}>
           <Pressable
@@ -161,7 +161,13 @@ export function NewTripSheet({ visible, onClose, onCreate }: Props) {
           </View>
         ) : (
           <>
-            <View style={styles.body}>
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={styles.body}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+            >
               <MotiView
                 from={{ opacity: 0, translateY: 16 }}
                 animate={{ opacity: 1, translateY: 0 }}
@@ -275,7 +281,7 @@ export function NewTripSheet({ visible, onClose, onCreate }: Props) {
                   </View>
                 </View>
               </SoftCard>
-            </View>
+            </ScrollView>
 
             <View style={styles.footer}>
               <PrimaryButton
@@ -304,7 +310,7 @@ const styles = StyleSheet.create({
   },
   iconBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...type.headline },
-  body: { flex: 1, paddingHorizontal: space.xl, paddingTop: space.md },
+  body: { paddingHorizontal: space.xl, paddingTop: space.md },
   hero: { ...type.title1, marginBottom: space.sm },
   sub: { ...type.body, marginBottom: space.xxl },
   option: {

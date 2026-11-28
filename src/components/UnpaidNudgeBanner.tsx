@@ -66,7 +66,7 @@ export function UnpaidNudgeBanner({
         splitAmount: s.amount,
       };
     })
-    .filter(Boolean) as Array<Member & { splitAmount: number }>;
+    .filter(Boolean) as (Member & { splitAmount: number })[];
 
   const unpaidNames = unpaidMembers.map((m) => m.name).join(', ');
 
@@ -77,7 +77,7 @@ export function UnpaidNudgeBanner({
       // friends on the app: push notification from the server
       const onApp = unpaidMembers.filter((m) => m.userId);
       const offApp = unpaidMembers.filter((m) => !m.userId);
-      if (onApp.length) await remindUnpaid(expense.id).catch(() => {});
+      const sent = onApp.length ? await remindUnpaid(expense.id).catch(() => null) : 0;
       // friends not on the app: one message for the group chat
       if (offApp.length) {
         await openWhatsAppWithMessage(
@@ -90,8 +90,13 @@ export function UnpaidNudgeBanner({
             method: (payer as Member).paymentMethods?.[0],
           }),
         );
-      } else {
+      } else if (sent) {
         Alert.alert('✓ Reminder sent', `${unpaidNames} got a notification.`);
+      } else {
+        Alert.alert(
+          'No reminder sent',
+          sent === null ? 'Check your internet and try again.' : 'A reminder already went out in the last hour.',
+        );
       }
     } catch (err: any) {
       console.warn('Failed to send reminder:', err);

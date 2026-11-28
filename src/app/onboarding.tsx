@@ -15,7 +15,7 @@ import { enter } from '@/theme/motion';
 const STEPS = [
   { title: 'Split with 2+', body: 'Any group — travel, rent, office. Never solo.' },
   { title: 'Settle on WhatsApp', body: 'Pay links for UPI, PayPal, Venmo & more.' },
-  { title: 'Earn as a group', body: 'Travel cashback funds the shared pot — Pro tracks it.' },
+  { title: 'Works offline', body: 'Add spends anywhere — they sync when you are back online.' },
 ];
 
 export default function OnboardingScreen() {
@@ -52,7 +52,7 @@ export default function OnboardingScreen() {
         <EmptyArt kind="welcome" width={168} height={112} />
         <Text style={[styles.headline, { color: c.text }]}>Zero-friction{'\n'}shared money.</Text>
         <Text style={[styles.sub, { color: c.textSecondary }]}>
-          Track spends together. Settle on WhatsApp. Earn as a group.
+          Track spends together. Settle on WhatsApp.
         </Text>
       </MotiView>
 

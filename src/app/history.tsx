@@ -7,9 +7,10 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { SoftCard } from '@/components/SoftCard';
 import { FadeIn } from '@/components/FadeIn';
 import { EmptyState } from '@/components/EmptyState';
-import { useTripStore, tripTotal } from '@/store/trips';
+import { useTripStore, tripTotal, activeMembers } from '@/store/trips';
 import { useColors } from '@/store/theme';
 import { formatMoney } from '@/lib/currency';
+import { applySettlements } from '@/lib/settle';
 import { space, type } from '@/theme/tokens';
 import { enter } from '@/theme/motion';
 
@@ -20,11 +21,11 @@ export default function HistoryScreen() {
 
   const live = trips.map((t) => {
     const total = tripTotal(t);
-    const hasUnpaid = t.expenses.some((e) => e.splits.some((s) => !s.isPaid));
+    const hasUnpaid = applySettlements(t).some((e) => e.splits.some((s) => !s.isPaid));
     return {
       id: t.id,
       title: t.name,
-      subtitle: `${t.members.length} people · ${t.expenses.length} expenses · ${hasUnpaid ? 'Active' : 'Settled'}`,
+      subtitle: `${activeMembers(t).length} people · ${t.expenses.length} expenses · ${hasUnpaid ? 'Active' : 'Settled'}`,
       amount: formatMoney(total, t.currency),
       hasUnpaid,
     };

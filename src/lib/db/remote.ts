@@ -97,19 +97,26 @@ export async function fetchMyTrips(userId: string): Promise<Trip[]> {
       const tm = members.filter((m) => m.trip_id === t.id);
       const me = tm.find((m) => m.user_id === userId);
       if (!me || me.left_at) return null;
+      const te = expenses.filter((e) => e.trip_id === t.id).map((e) => mapExpense(e, splits));
+      const ts = settlements.filter((s) => s.trip_id === t.id).map(mapSettlement);
+      // people who left stay in the list while money is tied to them, so balances add up
+      const involved = new Set([
+        ...te.flatMap((e) => [e.paidById, ...e.splits.map((s) => s.memberId)]),
+        ...ts.flatMap((s) => [s.fromId, s.toId]),
+      ]);
       const trip: Trip = {
         id: t.id,
         name: t.name,
         purpose: t.purpose ?? undefined,
         currency: (isCurrencyCode(t.currency) ? t.currency : DEFAULT_CURRENCY) as CurrencyCode,
         inviteCode: t.invite_code,
-        members: tm.filter((m) => !m.left_at || m.id === me.id).map(mapMember),
-        expenses: expenses.filter((e) => e.trip_id === t.id).map((e) => mapExpense(e, splits)),
-        paidTransfers: settlements.filter((s) => s.trip_id === t.id).map(mapSettlement),
-        potCashback: 0,
+        members: tm.filter((m) => !m.left_at || m.id === me.id || involved.has(m.id)).map(mapMember),
+        expenses: te,
+        paidTransfers: ts,
         createdAt: t.created_at,
         myMemberId: me.id,
         createdBy: t.created_by ?? undefined,
+        finishedAt: t.finished_at ?? undefined,
       };
       return trip;
     })
@@ -159,6 +166,10 @@ export async function updateTrip(id: string, patch: { name?: string; purpose?: s
 
 export async function deleteTrip(id: string) {
   check(await supabase.from('trips').delete().eq('id', id));
+}
+
+export async function finishTrip(id: string, finished: boolean) {
+  check(await supabase.rpc('finish_trip', { p_trip: id, p_finished: finished }));
 }
 
 export async function leaveTrip(id: string) {

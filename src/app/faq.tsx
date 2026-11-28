@@ -13,28 +13,20 @@ type FaqItem = {
 
 const FAQS: FaqItem[] = [
   {
-    q: 'How do I test Fairpay on a second phone?',
-    a: 'Install "Expo Go" on your second device from the App Store or Google Play Store. Make sure both devices are on the same Wi-Fi (or run "npx expo start --tunnel"). Scan the terminal Metro QR code with your phone camera. Once both devices open Fairpay, create a group on Phone 1, tap "Share / QR", and scan it or enter the 6-character code on Phone 2 to collaborate in real-time!',
-  },
-  {
     q: 'How does 1-tap WhatsApp & UPI settlement work?',
     a: 'When you tap "Settle on WhatsApp", Fairpay generates a pre-filled WhatsApp message containing the exact debt breakdown and a direct UPI/payment link. When the receiver taps the link, their UPI app (PhonePe, Google Pay, Paytm, BHIM) opens with the exact amount pre-filled. No manual copy-pasting!',
   },
   {
     q: 'Is my UPI ID or PayPal handle safe?',
-    a: 'Yes, 100%. A UPI ID (e.g. name@okhdfcbank) or PayPal username is a public receiving address, similar to an email address. Fairpay never asks for or stores your private UPI PIN, bank account password, or card numbers. Money moves strictly through your official bank apps.',
+    a: 'A UPI ID (e.g. name@okhdfcbank) or PayPal username is a public receiving address, similar to an email address. Fairpay never asks for or stores your private UPI PIN, bank account password, or card numbers. Money moves strictly through your official bank apps.',
   },
   {
     q: 'What if my friends do not have Fairpay installed?',
-    a: 'They do not need the app! You can share an instant breakdown and payment link directly to your WhatsApp group, or export a bank-grade PDF statement with all itemized expenses and simplified balances.',
+    a: 'They do not need the app! You can share an instant breakdown and payment link directly to your WhatsApp group, or export a PDF report with all itemized expenses and simplified balances.',
   },
   {
     q: 'Can I use Fairpay without an internet connection?',
-    a: 'Yes! Fairpay is built offline-first. You can create groups, log expenses, scan receipts, and compute balances with zero network. When you regain internet, your data syncs securely to the cloud.',
-  },
-  {
-    q: 'What is the Group Pot & Cashback?',
-    a: 'Fairpay Pro tracks group deals and partner travel cashback. Any earned savings flow directly into your shared group pot, reducing the final amount everyone needs to pay!',
+    a: 'Yes! Fairpay is built offline-first. You can create groups, add expenses and see balances with no network. When you are back online, your changes sync. Invites and receipt scan need internet.',
   },
   {
     q: 'Why does Fairpay simplify debts?',

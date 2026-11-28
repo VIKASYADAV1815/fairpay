@@ -29,6 +29,57 @@ export function inGroupCurrency(amount: number, e: Pick<Expense, 'fxRate'>): num
 }
 
 /**
+ * Expenses as they should be shown: a Settle-up payment also clears the
+ * shares it paid for, so they stop showing as unpaid or getting reminders.
+ * Each person's settle-ups cover their oldest open shares first.
+ * Once there are settle-ups, all open shares are covered for anyone who is
+ * exactly even, and for anyone in a settle-up who owes nothing overall
+ * (their own shares were netted off against what they were owed).
+ * Display only — computeBalances() gives the same result with or without it.
+ */
+export function applySettlements(trip: {
+  members: Member[];
+  expenses: Expense[];
+  paidTransfers: PaidTransfer[];
+}): Expense[] {
+  if (!trip.paidTransfers.length) return trip.expenses;
+
+  const pool = new Map<string, number>();
+  for (const t of trip.paidTransfers) pool.set(t.fromId, (pool.get(t.fromId) ?? 0) + t.amount);
+
+  const inSettleUp = new Set(trip.paidTransfers.flatMap((t) => [t.fromId, t.toId]));
+  const clear = new Set(
+    computeBalances(trip.members, trip.expenses, trip.paidTransfers)
+      .filter((b) => Math.abs(b.net) <= 0.009 || (b.net > 0 && inSettleUp.has(b.memberId)))
+      .map((b) => b.memberId),
+  );
+
+  const covered = new Set<string>();
+  const oldestFirst = [...trip.expenses].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id.localeCompare(b.id),
+  );
+  for (const e of oldestFirst) {
+    for (const s of e.splits) {
+      if (s.isPaid || s.memberId === e.paidById) continue;
+      if (!clear.has(s.memberId)) {
+        const left = pool.get(s.memberId) ?? 0;
+        const share = inGroupCurrency(s.amount, e);
+        if (left + 0.009 < share) continue;
+        pool.set(s.memberId, left - share);
+      }
+      covered.add(`${e.id}:${s.memberId}`);
+    }
+  }
+
+  return trip.expenses.map((e) => ({
+    ...e,
+    splits: e.splits.map((s) =>
+      covered.has(`${e.id}:${s.memberId}`) ? { ...s, status: 'paid' as const, isPaid: true, covered: true } : s,
+    ),
+  }));
+}
+
+/**
  * Net balance per member in the group currency.
  *  - payer is credited the full expense, each person is debited their share
  *  - a share marked "paid" (confirmed) is settled between debtor and payer
@@ -49,7 +100,8 @@ export function computeBalances(
     for (const s of e.splits) {
       const share = inGroupCurrency(s.amount, e);
       add(s.memberId, -share);
-      if (s.isPaid && s.memberId !== e.paidById) {
+      // "covered" shares were paid through a settle-up, which is counted below
+      if (s.isPaid && !s.covered && s.memberId !== e.paidById) {
         add(s.memberId, share);
         add(e.paidById, -share);
       }

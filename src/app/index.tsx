@@ -15,17 +15,17 @@ import { MotiView } from 'moti';
 import { ActionTile } from '@/components/ActionTile';
 import { SoftCard } from '@/components/SoftCard';
 import { NewTripSheet } from '@/components/NewTripSheet';
-import { WelcomeGreetingModal } from '@/components/WelcomeGreetingModal';
 import { FadeIn } from '@/components/FadeIn';
 import { FairpayLogo } from '@/components/FairpayLogo';
 import { SectionLabel } from '@/components/SectionLabel';
 import { EmptyState } from '@/components/EmptyState';
 import { SyncingBadge } from '@/components/SyncingBadge';
-import { useTripStore, tripTotal, type ExpenseStatus } from '@/store/trips';
+import { useTripStore, tripTotal, activeMembers, type ExpenseStatus } from '@/store/trips';
 import { useProStore } from '@/store/pro';
 import { useAuthStore } from '@/store/auth';
 import { useColors, useThemeStore } from '@/store/theme';
 import { formatMoney } from '@/lib/currency';
+import { applySettlements } from '@/lib/settle';
 import { space, type } from '@/theme/tokens';
 import { enter } from '@/theme/motion';
 
@@ -42,8 +42,7 @@ function getFirstName(fullName?: string | null): string {
 function greetingFor(name: string) {
   const h = new Date().getHours();
   const hi = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  const first = getFirstName(name);
-  return `${hi}, ${first}`;
+  return name.trim() ? `${hi}, ${getFirstName(name)}` : hi;
 }
 
 export default function HomeScreen() {
@@ -53,16 +52,15 @@ export default function HomeScreen() {
   const trips = useTripStore((s) => s.trips);
   const addTrip = useTripStore((s) => s.addTrip);
   const isPro = useProStore((s) => s.isPro);
-  const { isLoggedIn, name, questionsDone, onboardingDone } = useAuthStore();
+  const { isLoggedIn, name, onboardingDone } = useAuthStore();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [spendFilter, setSpendFilter] = useState<SpendFilter>('all');
   const [refreshing, setRefreshing] = useState(false);
 
-  const handleRefresh = useCallback(() => {
+  const handleRefresh = useCallback(async () => {
     setRefreshing(true);
-    setTimeout(() => {
-      setRefreshing(false);
-    }, 800);
+    await useTripStore.getState().sync().catch(() => {});
+    setRefreshing(false);
   }, []);
 
   useEffect(() => {
@@ -74,7 +72,7 @@ export default function HomeScreen() {
   const allExpenses = useMemo(
     () =>
       trips.flatMap((t) =>
-        t.expenses.map((e) => ({
+        applySettlements(t).map((e) => ({
           ...e,
           groupId: t.id,
           groupName: t.name,
@@ -110,8 +108,8 @@ export default function HomeScreen() {
       Alert.alert('Nothing to settle', 'Create a group first.');
       return;
     }
-    const ready = trips.find((t) => t.members.length >= 2) ?? trips[0];
-    if (ready.members.length < 2) {
+    const ready = trips.find((t) => activeMembers(t).length >= 2) ?? trips[0];
+    if (activeMembers(ready).length < 2) {
       Alert.alert(
         'Need 2+ people',
         'Add at least one more person before settling.',
@@ -180,7 +178,7 @@ export default function HomeScreen() {
         <FadeIn delay={40}>
           <View style={styles.greetingContainer}>
             <Text style={[styles.greeting, { color: c.text }]}>
-              {greetingFor(isLoggedIn ? name : 'there')}
+              {greetingFor(name)}
             </Text>
             <Text style={[styles.greetingSub, { color: c.textSecondary }]}>
               {isLoggedIn ? "Here's your shared money at a glance." : "Sign in to personalize Fairpay — or start a group now."}
@@ -240,25 +238,6 @@ export default function HomeScreen() {
           </FadeIn>
         ) : null}
 
-        {!questionsDone ? (
-          <FadeIn delay={90}>
-            <Pressable onPress={() => router.push('/questions')}>
-              <SoftCard style={styles.askCard}>
-                <View style={[styles.askIcon, { backgroundColor: c.accent }]}>
-                  <Ionicons name="help-buoy-outline" size={20} color={c.accentInk} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.askTitle, { color: c.text }]}>Quick setup questions</Text>
-                  <Text style={[styles.askBody, { color: c.textSecondary }]}>
-                    Tell us how you split — takes 30 seconds
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={c.textTertiary} />
-              </SoftCard>
-            </Pressable>
-          </FadeIn>
-        ) : null}
-
         <View style={styles.actions}>
           <ActionTile
             icon="add-circle-outline"
@@ -315,7 +294,7 @@ export default function HomeScreen() {
                     { color: darkMode ? c.text : c.accentInk },
                   ]}
                 >
-                  {trips.reduce((n, t) => n + t.members.length, 0)}
+                  {trips.reduce((n, t) => n + activeMembers(t).length, 0)}
                 </Text>
               </View>
             </SoftCard>
@@ -362,7 +341,7 @@ export default function HomeScreen() {
                         <View>
                           <Text style={[styles.tripName, { color: c.text }]}>{trip.name}</Text>
                           <Text style={[styles.apyText, { color: c.textSecondary }]}>
-                            {trip.members.length} {trip.members.length === 1 ? 'person' : 'people'} · {trip.expenses.length} expenses
+                            {activeMembers(trip).length} {activeMembers(trip).length === 1 ? 'person' : 'people'} · {trip.expenses.length} expenses
                           </Text>
                         </View>
                       </View>
@@ -489,7 +468,6 @@ export default function HomeScreen() {
         onClose={() => setSheetOpen(false)}
         onCreate={handleCreate}
       />
-      <WelcomeGreetingModal />
     </View>
   );
 }

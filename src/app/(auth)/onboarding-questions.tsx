@@ -15,7 +15,6 @@ import { useTripStore } from '@/store/trips';
 import { supabase } from '@/lib/supabase';
 import { FairpayLogo } from '@/components/FairpayLogo';
 import { PrimaryButton } from '@/components/PrimaryButton';
-import { sendWelcomeGreeting } from '@/lib/welcomeEmail';
 import { space } from '@/theme/tokens';
 
 type UseCase = 'roommates' | 'trips' | 'groups' | 'partner' | null;
@@ -87,7 +86,6 @@ export default function QuestionsScreen() {
     try {
       setLoading(true);
       const userName = name || user?.name || 'You';
-      const userEmail = email || user?.email || '';
 
       // Save onboarding preferences to database
       if (session?.user?.id) {
@@ -137,10 +135,6 @@ export default function QuestionsScreen() {
       useAuthStore.getState().setOnboardingDone(true);
       useAuthStore.getState().completeQuestions();
       useAuthStore.getState().setShowWelcomeModal(true);
-
-      if (userEmail) {
-        sendWelcomeGreeting(userName, userEmail);
-      }
 
       router.replace('/');
     } catch (err: any) {

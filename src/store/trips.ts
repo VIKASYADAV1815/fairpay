@@ -33,6 +33,11 @@ export type Member = {
   leftAt?: string;
 };
 
+/** People still in the group (the ones you can add to a new expense) */
+export function activeMembers(trip: { members: Member[] }): Member[] {
+  return trip.members.filter((m) => !m.leftAt);
+}
+
 export function memberPayMethod(m: Member): PaymentMethod | undefined {
   return primaryHandle(m.paymentMethods) ?? fromLegacyUpi(m.upiId)[0];
 }
@@ -52,6 +57,8 @@ export type ExpenseSplit = {
   isPaid: boolean;
   paidAt?: string;
   markedAt?: string;
+  /** display only: paid through a Settle-up (see applySettlements) */
+  covered?: boolean;
 };
 
 export type Expense = {
@@ -96,11 +103,12 @@ export type Trip = {
   members: Member[];
   expenses: Expense[];
   paidTransfers: PaidTransfer[];
-  potCashback: number;
   createdAt: string;
   /** my member row in this group */
   myMemberId?: string;
   createdBy?: string;
+  /** set when the owner finished the trip (still editable; can be reopened) */
+  finishedAt?: string;
 };
 
 export type NewExpenseInput = {
@@ -138,6 +146,8 @@ type TripStore = {
   updateTrip: (tripId: string, data: { name?: string; purpose?: string; currency?: CurrencyCode }) => void;
   /** Owner deletes for everyone; others leave */
   removeTrip: (tripId: string) => void;
+  /** Owner: mark the trip finished (everyone is notified) or reopen it */
+  setTripFinished: (tripId: string, finished: boolean) => void;
 
   addMember: (tripId: string, name: string, pay?: { rail?: PayRail; handle?: string } | string) => Member | null;
   updateMember: (
@@ -164,7 +174,6 @@ type TripStore = {
   unmarkTransferPaid: (tripId: string, paidId: string) => void;
 
   getTripTotal: (tripId: string) => number;
-  addCashback: (tripId: string, amount: number) => void;
 };
 
 export function transferKey(fromId: string, toId: string, amount: number) {
@@ -228,6 +237,9 @@ function me(): Me {
 const enqueue = (op: Parameters<ReturnType<typeof useOutbox.getState>['enqueue']>[0], tripId?: string) =>
   useOutbox.getState().enqueue(op, tripId);
 
+/** set when sync() is called while one is running, so late changes still go out */
+let syncAgain = false;
+
 function kick() {
   // fire-and-forget sync after a local change
   setTimeout(() => {
@@ -281,7 +293,11 @@ export const useTripStore = create<TripStore>()(
       sync: async () => {
         const { userId } = me();
         if (!R.remoteReady() || !userId) return;
-        if (get().syncing) return;
+        if (get().syncing) {
+          syncAgain = true;
+          return;
+        }
+        syncAgain = false;
         set({ syncing: true });
         try {
           const outbox = useOutbox.getState();
@@ -300,7 +316,6 @@ export const useTripStore = create<TripStore>()(
               if (local) {
                 return {
                   ...st,
-                  potCashback: local.potCashback,
                   expenses: st.expenses.map((e) => ({
                     ...e,
                     receiptUri: local.expenses.find((x) => x.id === e.id)?.receiptUri,
@@ -321,6 +336,10 @@ export const useTripStore = create<TripStore>()(
           set({ error: e?.message ?? 'Sync failed' });
         } finally {
           set({ syncing: false });
+          if (syncAgain) {
+            syncAgain = false;
+            kick();
+          }
         }
       },
 
@@ -356,7 +375,6 @@ export const useTripStore = create<TripStore>()(
           ],
           expenses: [],
           paidTransfers: [],
-          potCashback: 0,
           createdAt: new Date().toISOString(),
           myMemberId: memberId,
           createdBy: m.userId ?? undefined,
@@ -394,6 +412,18 @@ export const useTripStore = create<TripStore>()(
           },
           tripId,
         );
+        kick();
+      },
+
+      setTripFinished: (tripId, finished) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        if (!trip) return;
+        set({
+          trips: get().trips.map((t) =>
+            t.id === tripId ? { ...t, finishedAt: finished ? new Date().toISOString() : undefined } : t,
+          ),
+        });
+        enqueue({ kind: 'finishTrip', args: [tripId, finished] }, tripId);
         kick();
       },
 
@@ -620,10 +650,6 @@ export const useTripStore = create<TripStore>()(
       getTripTotal: (tripId) => {
         const t = get().trips.find((x) => x.id === tripId);
         return t ? tripTotal(t) : 0;
-      },
-
-      addCashback: (tripId, amount) => {
-        mapTrip(set, tripId, (t) => ({ ...t, potCashback: Math.round((t.potCashback + amount) * 100) / 100 }));
       },
     }),
     {

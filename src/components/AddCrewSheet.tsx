@@ -7,7 +7,6 @@ import {
   Pressable,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   Alert,
 } from 'react-native';
@@ -108,7 +107,7 @@ export function AddCrewSheet({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={[styles.screen, { backgroundColor: c.bgGrouped }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <View style={styles.header}>
           <Pressable onPress={onClose} hitSlop={12} style={styles.iconBtn}>
@@ -121,6 +120,7 @@ export function AddCrewSheet({
         <ScrollView
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <Text style={[styles.sectionLabel, { color: c.textSecondary }]}>Name</Text>

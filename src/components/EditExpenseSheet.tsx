@@ -7,7 +7,6 @@ import {
   Pressable,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   Image,
   Alert,
@@ -178,7 +177,7 @@ export function EditExpenseSheet({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={[styles.screen, { backgroundColor: c.bgGrouped }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <View style={styles.header}>
           <Pressable onPress={onClose} hitSlop={12} style={styles.iconBtn}>
@@ -193,6 +192,7 @@ export function EditExpenseSheet({
         <ScrollView
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <Text style={[styles.sectionLabel, { color: c.textSecondary }]}>What for?</Text>
@@ -397,7 +397,7 @@ export function EditExpenseSheet({
                     </View>
                     {Math.abs(customTotal - parsed) >= 0.01 && (
                       <Text style={[styles.customTotalHint, { color: c.textSecondary }]}>
-                        {customTotal < parsed ? '⚠️ Amounts don\'t add up' : '⚠️ Total exceeds expense'}
+                        {customTotal < parsed ? 'Amounts don\'t add up' : 'Total exceeds expense'}
                       </Text>
                     )}
                   </SoftCard>

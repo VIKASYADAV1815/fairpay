@@ -85,7 +85,6 @@ export type Database = {
           purpose: string | null;
           currency: string;
           invite_code: string;
-          pot_cashback: number;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -96,7 +95,6 @@ export type Database = {
           purpose?: string | null;
           currency?: string;
           invite_code: string;
-          pot_cashback?: number;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -107,7 +105,6 @@ export type Database = {
           purpose?: string | null;
           currency?: string;
           invite_code?: string;
-          pot_cashback?: number;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;

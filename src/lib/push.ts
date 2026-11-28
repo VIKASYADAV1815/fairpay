@@ -26,6 +26,7 @@ export async function registerForPush(userId: string): Promise<string | null> {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('default', {
         name: 'Group activity',
+        // eslint-disable-next-line import/namespace -- re-exported; typecheck verifies it
         importance: Notifications.AndroidImportance.HIGH,
       });
     }

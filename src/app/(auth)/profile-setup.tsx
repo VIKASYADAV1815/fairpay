@@ -8,7 +8,6 @@ import {
   ScrollView,
   Alert,
   KeyboardAvoidingView,
-  Platform,
   Modal,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -131,7 +130,7 @@ export default function ProfileSetupScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.screen, { backgroundColor: c.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         contentContainerStyle={[

@@ -29,22 +29,24 @@ import { ExpenseFilters, ExpenseFilterState } from '@/components/ExpenseFilters'
 import { SyncingBadge } from '@/components/SyncingBadge';
 import {
   useTripStore,
+  activeMembers,
   pendingConfirmationsFor,
   tripTotal,
   type ExpenseStatus,
   type Expense,
 } from '@/store/trips';
 import { useProStore } from '@/store/pro';
+import { useSharePrefs } from '@/store/sharePrefs';
 import { useRemindersStore, getOverdueExpenses } from '@/store/reminders';
-import { useAuthStore } from '@/store/auth';
 import { useColors, useThemeStore } from '@/store/theme';
 import { shareTripPdf } from '@/lib/report';
-import { computeBalances } from '@/lib/settle';
+import { applySettlements, computeBalances, minimizeTransfers } from '@/lib/settle';
 import { currencySymbol, formatMoney } from '@/lib/currency';
 import {
   buildExpenseGroupMessage,
+  buildTripSummaryMessage,
   buildPayLink,
-  openWhatsAppWithMessage,
+  shareMessage,
   sendPaymentReminder,
 } from '@/lib/settlePay';
 import { remindUnpaid } from '@/lib/db/remote';
@@ -65,7 +67,6 @@ export default function TripScreen() {
   const insets = useSafeAreaInsets();
   const c = useColors();
   const darkMode = useThemeStore((s) => s.darkMode);
-  const user = useAuthStore((s) => s.user);
   const trip = useTripStore((s) => s.trips.find((t) => t.id === id));
   const addMember = useTripStore((s) => s.addMember);
   const addExpense = useTripStore((s) => s.addExpense);
@@ -83,6 +84,12 @@ export default function TripScreen() {
   useEffect(() => {
     if (id) useTripStore.getState().sync().catch(() => {});
   }, [id]);
+
+  // what the lists show: shares already paid through Settle up count as paid
+  const shownExpenses = useMemo(() => (trip ? applySettlements(trip) : []), [trip]);
+
+  // people still in the group; memoised because the add sheet resets when this changes
+  const current = useMemo(() => (trip ? activeMembers(trip) : []), [trip]);
 
   // Payments friends marked as done that I (the payer) need to confirm
   const pendingConfirmations = useMemo(() => pendingConfirmationsFor(trip), [trip]);
@@ -108,12 +115,12 @@ export default function TripScreen() {
   const overdueExpenses = useMemo(() => {
     if (!trip || !paymentRemindersEnabled) return [];
     return getOverdueExpenses(
-      trip.expenses,
+      shownExpenses,
       paymentReminderHours,
       dismissedExpenseNudgeIds,
-      user?.id,
+      trip.myMemberId,
     );
-  }, [trip?.expenses, paymentReminderHours, paymentRemindersEnabled, dismissedExpenseNudgeIds, user?.id]);
+  }, [trip, shownExpenses, paymentReminderHours, paymentRemindersEnabled, dismissedExpenseNudgeIds]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -131,7 +138,7 @@ export default function TripScreen() {
   // Handle payment confirmation deep link
   useEffect(() => {
     if (confirmPayment && memberId && trip) {
-      const expense = trip.expenses.find((e) => e.id === confirmPayment);
+      const expense = shownExpenses.find((e) => e.id === confirmPayment);
       const member = trip.members.find((m) => m.id === memberId);
       const split = expense?.splits.find((s) => s.memberId === memberId);
       
@@ -140,7 +147,7 @@ export default function TripScreen() {
         if (split.isPaid) {
           // Already paid, just show success
           Alert.alert(
-            '✅ Already confirmed!',
+            'Already confirmed',
             `Your payment of ${formatMoney(split.amount, trip.currency)} for "${expense.title}" is already marked as paid.`,
             [{ text: 'Got it' }],
           );
@@ -152,7 +159,7 @@ export default function TripScreen() {
           const payerName = trip.members.find((m) => m.id === expense.paidById)?.name || 'the payer';
           
           Alert.alert(
-            '💰 Confirm your payment',
+            'Confirm your payment',
             `Did you complete the ${formatMoney(split.amount, trip.currency)} payment to ${payerName} for "${expense.title}"?\n\n✓ Tap "Yes" if payment is done\n✗ Tap "Not yet" if still pending`,
             [
               {
@@ -168,7 +175,7 @@ export default function TripScreen() {
                 },
               },
               {
-                text: '✓ Yes, I paid',
+                text: 'Yes, I paid',
                 onPress: () => {
                   // "I paid" → payer gets a notification to confirm
                   const payerOnApp = !!trip.members.find((m) => m.id === expense.paidById)?.userId;
@@ -176,7 +183,7 @@ export default function TripScreen() {
                   
                   // Show success feedback with better copy
                   Alert.alert(
-                    '✅ Payment marked!',
+                    'Payment marked',
                     `${payerName} will be notified to confirm they received your payment. You'll be notified once confirmed.`,
                     [{ text: 'Perfect' }],
                   );
@@ -209,7 +216,7 @@ export default function TripScreen() {
     if (!trip) return [];
     
     try {
-      let expenses = trip.expenses;
+      let expenses = shownExpenses;
       
       // Apply search filter
       if (expenseFilters.searchQuery.trim()) {
@@ -278,7 +285,7 @@ export default function TripScreen() {
       console.error('Error filtering expenses:', error);
       return [];
     }
-  }, [trip?.expenses, filter, expenseFilters]);
+  }, [trip, shownExpenses, filter, expenseFilters]);
 
   // Group expenses by time period
   const groupedExpenses = useMemo(() => {
@@ -318,7 +325,7 @@ export default function TripScreen() {
     if (!hasTripAccess) {
       Alert.alert(
         'Unlock Trip Report',
-        'PDF reports can be unlocked with a ₹49 Trip Pass or Fairpay Pro.',
+        'PDF reports come with a Trip Pass or Fairpay Pro.',
         [
           { text: 'Not now', style: 'cancel' },
           {
@@ -341,6 +348,11 @@ export default function TripScreen() {
   };
 
   const handleToggleSplit = (expenseId: string, memberId: string) => {
+    const shown = shownExpenses.find((e) => e.id === expenseId)?.splits.find((s) => s.memberId === memberId);
+    if (shown?.covered) {
+      Alert.alert('Paid through Settle up', 'To change it, undo that payment on the Settle up screen.');
+      return;
+    }
     const expense = trip.expenses.find((e) => e.id === expenseId);
     const payer = trip.members.find((m) => m.id === expense?.paidById);
     const next = toggleExpenseSplit(trip.id, expenseId, memberId);
@@ -411,8 +423,13 @@ export default function TripScreen() {
                 text: 'App notification',
                 onPress: async () => {
                   try {
-                    await remindUnpaid(expense.id);
-                    Alert.alert('✓ Reminder sent', 'Everyone who still owes on this got a notification.');
+                    const sent = await remindUnpaid(expense.id);
+                    Alert.alert(
+                      sent ? 'Reminder sent' : 'No reminder sent',
+                      sent
+                        ? 'Everyone who still owes on this got a notification.'
+                        : 'A reminder went out in the last hour, or nobody owes anything on this.',
+                    );
                   } catch {
                     Alert.alert('You are offline', 'Try again, or send it on WhatsApp.');
                   }
@@ -443,6 +460,38 @@ export default function TripScreen() {
   };
 
   const iAmOwner = trip.members.find((m) => m.id === trip.myMemberId)?.role === 'owner';
+
+  const shareSummary = () => {
+    const transfers = minimizeTransfers(balances).map((t) => ({ fromName: t.fromName, toName: t.toName, amount: t.amount }));
+    const message = buildTripSummaryMessage({
+      tripName: trip.name,
+      total,
+      currency: trip.currency,
+      transfers,
+      inviteCode: trip.inviteCode || undefined,
+    });
+    shareMessage(message).catch(() => {});
+  };
+
+  const finishTrip = () => {
+    Alert.alert(
+      'Finish this trip?',
+      'Everyone in the group gets a notification with the final balances. You can reopen it any time.',
+      [
+        { text: 'Not yet', style: 'cancel' },
+        {
+          text: 'Finish trip',
+          onPress: () => {
+            useTripStore.getState().setTripFinished(trip.id, true);
+            Alert.alert('Trip finished', 'Share the final settle-up with the group chat?', [
+              { text: 'Later', style: 'cancel' },
+              { text: 'Share summary', onPress: shareSummary },
+            ]);
+          },
+        },
+      ],
+    );
+  };
   const confirmDeleteGroup = () => {
     Alert.alert(
       iAmOwner ? 'Delete group?' : 'Leave group?',
@@ -490,14 +539,19 @@ export default function TripScreen() {
     });
     if (!debtors.length) return;
     const notified = onAppNames.length ? `${onAppNames.join(', ')} ${onAppNames.length === 1 ? 'gets' : 'get'} a notification now.` : '';
-    if (offApp.length) {
+    const prefs = useSharePrefs.getState();
+    if (offApp.length && prefs.mode === 'every' && useProStore.getState().canAutoShare()) {
+      shareMessage(message).catch(() => {});
+      return;
+    }
+    if (offApp.length && prefs.mode !== 'off') {
       const names = offApp.map((s) => trip.members.find((m) => m.id === s.memberId)?.name).join(', ');
       Alert.alert(
-        'Expense added ✓',
-        `${notified}${notified ? '\n\n' : ''}${names} ${offApp.length === 1 ? "isn't" : "aren't"} on Fairpay yet — send the split to your WhatsApp group?`,
+        'Expense added',
+        `${notified}${notified ? '\n\n' : ''}${names} ${offApp.length === 1 ? "isn't" : "aren't"} on Fairpay yet — share the split with them?`,
         [
           { text: 'Not now', style: 'cancel' },
-          { text: 'Share on WhatsApp', onPress: () => openWhatsAppWithMessage(message).catch(() => {}) },
+          { text: 'Share', onPress: () => shareMessage(message).catch(() => {}) },
         ],
       );
     }
@@ -561,7 +615,7 @@ export default function TripScreen() {
               >
                 <Ionicons name="people" size={14} color={c.accentInk} />
                 <Text style={[styles.metaText, { color: c.accentInk }]}>
-                  {trip.members.length || 0} people
+                  {current.length} people
                 </Text>
               </Pressable>
               <View style={[styles.metaPill, { backgroundColor: c.fill }]}>
@@ -569,13 +623,6 @@ export default function TripScreen() {
                   {trip.expenses.length} expenses · {trip.currency ?? 'INR'}
                 </Text>
               </View>
-              {trip.potCashback > 0 ? (
-                <View style={[styles.metaPill, { backgroundColor: c.accent }]}>
-                  <Text style={[styles.metaText, { color: c.accentInk }]}>
-                    Pot {formatMoney(trip.potCashback, trip.currency)}
-                  </Text>
-                </View>
-              ) : null}
             </View>
           </View>
         </FadeIn>
@@ -614,11 +661,40 @@ export default function TripScreen() {
           </View>
         )}
 
+        {trip.finishedAt ? (
+          <SoftCard style={{ marginBottom: space.md }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <Ionicons name="flag" size={20} color={c.text} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ ...type.headline, color: c.text }}>Trip finished</Text>
+                <Text style={{ ...type.footnote, color: c.textSecondary }}>Final balances are ready. Settle up with your friends.</Text>
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
+              <Pressable style={[styles.tool, { backgroundColor: c.accent }]} onPress={shareSummary}>
+                <Ionicons name="share-social-outline" size={18} color={c.accentInk} />
+                <Text style={[styles.toolText, { color: c.accentInk }]}>Share summary</Text>
+              </Pressable>
+              {iAmOwner ? (
+                <Pressable style={[styles.tool, { backgroundColor: c.fill }]} onPress={() => useTripStore.getState().setTripFinished(trip.id, false)}>
+                  <Ionicons name="refresh-outline" size={18} color={c.text} />
+                  <Text style={[styles.toolText, { color: c.text }]}>Reopen</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </SoftCard>
+        ) : iAmOwner && trip.expenses.length > 0 ? (
+          <Pressable onPress={finishTrip} style={[styles.tool, { backgroundColor: c.fill, marginBottom: space.md }]}>
+            <Ionicons name="flag-outline" size={18} color={c.text} />
+            <Text style={[styles.toolText, { color: c.text }]}>Finish trip</Text>
+          </Pressable>
+        ) : null}
+
         <View style={styles.toolRow}>
           <Pressable
             style={[styles.tool, { backgroundColor: c.accent }]}
             onPress={() => {
-              if (trip.members.length < 2) {
+              if (current.length < 2) {
                 Alert.alert('Need 2+ people', 'Invite or add someone before settling.', [
                   { text: 'Add people', onPress: () => setCrewOpen(true) },
                   { text: 'Invite', onPress: () => setShareOpen(true) },
@@ -649,11 +725,11 @@ export default function TripScreen() {
 
         <FadeIn delay={80}>
           <Text style={[styles.sectionTitle, { color: c.textSecondary }]}>People & balances</Text>
-          {trip.members.length < 2 ? (
+          {current.length < 2 ? (
             <Pressable onPress={() => setCrewOpen(true)}>
               <SoftCard tone={darkMode ? 'fill' : 'accent'} style={styles.ctaCard}>
                 <Text style={[styles.ctaTitle, { color: darkMode ? c.text : c.accentInk }]}>
-                  {trip.members.length === 0 ? 'Add people' : 'Need one more'}
+                  {current.length === 0 ? 'Add people' : 'Need one more'}
                 </Text>
                 <Text
                   style={[
@@ -753,7 +829,7 @@ export default function TripScreen() {
             onAction={() => {
               if (trip.expenses.length === 0) {
                 // No expenses - open add expense sheet
-                if (trip.members.length < 2) {
+                if (current.length < 2) {
                   Alert.alert(
                     'Need 2+ people',
                     'Add or invite at least one more person before logging a spend.',
@@ -828,7 +904,6 @@ export default function TripScreen() {
               
               const paidCount = e.splits.filter((s) => s.isPaid).length;
               const totalCount = e.splits.length;
-              const allPaid = paidCount === totalCount;
               
               // Get unpaid members for "Waiting for..." message
               const unpaidMembers = e.splits
@@ -919,7 +994,7 @@ export default function TripScreen() {
         <Pressable
           style={[styles.fab, { backgroundColor: c.accent }]}
           onPress={() => {
-            if (trip.members.length < 2) {
+            if (current.length < 2) {
               Alert.alert(
                 'Need 2+ people',
                 'Add or invite at least one more person before logging a spend.',
@@ -939,7 +1014,7 @@ export default function TripScreen() {
 
       <AddCrewSheet
         visible={crewOpen}
-        members={trip.members}
+        members={current}
         onClose={() => setCrewOpen(false)}
         onAdd={(name, upiId) => addMember(trip.id, name, upiId)}
         doneLabel="Done with crew"
@@ -949,7 +1024,7 @@ export default function TripScreen() {
 
       <AddExpenseSheet
         visible={expenseOpen}
-        members={trip.members}
+        members={current}
         currencySymbol={currencySymbol(trip.currency)}
         tripId={trip.id}
         tripName={trip.name}
@@ -986,10 +1061,11 @@ export default function TripScreen() {
 
       <ExpenseDetailSheet
         visible={!!detailExpense}
-        expense={detailExpense}
+        expense={shownExpenses.find((e) => e.id === detailExpense?.id) ?? null}
         members={trip.members}
-        currencySymbol={currencySymbol(trip.currency)}
-        currency={trip.currency}
+        currencySymbol={currencySymbol(detailExpense?.currency ?? trip.currency)}
+        currency={detailExpense?.currency ?? trip.currency}
+        currentUserId={trip.myMemberId}
         onClose={() => setDetailExpense(null)}
         onTogglePaid={(memberId) => {
           if (detailExpense) {

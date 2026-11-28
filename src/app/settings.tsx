@@ -7,6 +7,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { SoftCard } from '@/components/SoftCard';
 import { FadeIn } from '@/components/FadeIn';
 import { useProStore } from '@/store/pro';
+import { CHANNEL_LABEL, MODE_LABEL, useSharePrefs, type ShareChannel } from '@/store/sharePrefs';
 import { useAuthStore } from '@/store/auth';
 import { useColors, useThemeStore } from '@/store/theme';
 import { reminderLabel, useRemindersStore, paymentReminderLabel } from '@/store/reminders';
@@ -29,6 +30,26 @@ export default function SettingsScreen() {
   const setPaymentRemindersOn = useRemindersStore((s) => s.setPaymentRemindersEnabled);
   const paymentReminderHours = useRemindersStore((s) => s.paymentReminderHours);
   const setPaymentReminderHours = useRemindersStore((s) => s.setPaymentReminderHours);
+
+  const shareChannel = useSharePrefs((s) => s.channel);
+  const shareMode = useSharePrefs((s) => s.mode);
+  const setShareChannel = useSharePrefs((s) => s.setChannel);
+  const setShareMode = useSharePrefs((s) => s.setMode);
+  const pickChannel = () =>
+    Alert.alert('Share expenses via', 'Pick where Fairpay opens your message.', [
+      ...(Object.keys(CHANNEL_LABEL) as ShareChannel[]).map((k) => ({ text: CHANNEL_LABEL[k], onPress: () => setShareChannel(k) })),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  const pickMode = () =>
+    Alert.alert('After you add an expense', 'For friends who are not on Fairpay yet.', [
+      { text: MODE_LABEL.ask, onPress: () => setShareMode('ask') },
+      {
+        text: MODE_LABEL.every + (useProStore.getState().canAutoShare() ? '' : ' (Pro)'),
+        onPress: () => (useProStore.getState().canAutoShare() ? setShareMode('every') : router.push('/pro')),
+      },
+      { text: MODE_LABEL.off, onPress: () => setShareMode('off') },
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
 
   return (
     <View style={[styles.screen, { backgroundColor: c.bg, paddingTop: insets.top }]}>
@@ -139,6 +160,32 @@ export default function SettingsScreen() {
           />
         </SoftCard>
 
+        <Pressable onPress={pickChannel}>
+          <SoftCard style={styles.row}>
+            <View style={[styles.iconWrap, { backgroundColor: c.accent }]}>
+              <Ionicons name="share-social-outline" size={18} color={c.accentInk} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: c.text, flex: 0 }]}>Share expenses via</Text>
+              <Text style={[styles.value, { color: c.textSecondary }]}>{CHANNEL_LABEL[shareChannel]}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={c.textTertiary} />
+          </SoftCard>
+        </Pressable>
+
+        <Pressable onPress={pickMode}>
+          <SoftCard style={styles.row}>
+            <View style={[styles.iconWrap, { backgroundColor: c.accent }]}>
+              <Ionicons name="flash-outline" size={18} color={c.accentInk} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: c.text, flex: 0 }]}>After adding an expense</Text>
+              <Text style={[styles.value, { color: c.textSecondary }]}>{MODE_LABEL[shareMode]}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={c.textTertiary} />
+          </SoftCard>
+        </Pressable>
+
         <SoftCard style={styles.row}>
           <View style={[styles.iconWrap, { backgroundColor: c.accent }]}>
             <Ionicons name="notifications-outline" size={18} color={c.accentInk} />
@@ -228,9 +275,8 @@ export default function SettingsScreen() {
           [
             { icon: 'person-outline' as const, label: 'Profile', route: '/profile' },
             { icon: 'diamond-outline' as const, label: 'Fairpay Pro', value: isPro ? 'Active' : 'Upgrade', route: '/pro' },
-            { icon: 'help-buoy-outline' as const, label: 'Setup questions', route: '/questions' },
             { icon: 'link-outline' as const, label: 'Join a group', route: '/join' },
-            { icon: 'sparkles-outline' as const, label: 'Welcome tutorial', route: '/onboarding' },
+            { icon: 'play-circle-outline' as const, label: 'Welcome tutorial', route: '/onboarding' },
             { icon: 'time-outline' as const, label: 'History', route: '/history' },
             { icon: 'help-circle-outline' as const, label: 'Help & FAQ', route: '/faq' },
             { icon: 'document-text-outline' as const, label: 'Privacy Policy', route: '/privacy' },

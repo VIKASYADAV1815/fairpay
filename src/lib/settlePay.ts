@@ -1,4 +1,5 @@
-import { Linking } from 'react-native';
+import { Linking, Platform, Share } from 'react-native';
+import { useSharePrefs, type ShareChannel } from '@/store/sharePrefs';
 import { formatMoney } from '@/lib/currency';
 import type { PaymentMethod } from '@/lib/payments';
 import { isUpiRail, railMeta } from '@/lib/payments';
@@ -144,11 +145,38 @@ export function buildPaymentReminderMessage(opts: {
   return bits.join('\n\n');
 }
 
-export async function openWhatsAppWithMessage(message: string, phoneDigits?: string) {
+/**
+ * Send a message through the channel the user picked (WhatsApp, Telegram,
+ * Messages/SMS or the system share sheet). No app can send these silently:
+ * the chat opens with the text ready and the user taps send.
+ */
+export async function shareMessage(message: string, phoneDigits?: string, channel?: ShareChannel) {
+  const ch = channel ?? useSharePrefs.getState().channel;
   const text = encodeURIComponent(message);
   const digits = phoneDigits?.replace(/\D/g, '');
-  const url = digits ? `https://wa.me/${digits}?text=${text}` : `https://wa.me/?text=${text}`;
-  await Linking.openURL(url);
+  try {
+    if (ch === 'whatsapp') {
+      await Linking.openURL(digits ? `https://wa.me/${digits}?text=${text}` : `https://wa.me/?text=${text}`);
+      return;
+    }
+    if (ch === 'telegram') {
+      await Linking.openURL(`https://t.me/share/url?url=%20&text=${text}`);
+      return;
+    }
+    if (ch === 'sms') {
+      const sep = Platform.OS === 'ios' ? '&' : '?';
+      await Linking.openURL(`sms:${digits ?? ''}${sep}body=${text}`);
+      return;
+    }
+  } catch {
+    // chosen app missing → fall through to the system share sheet
+  }
+  await Share.share({ message });
+}
+
+/** @deprecated name kept for existing call sites — now follows the chosen channel */
+export async function openWhatsAppWithMessage(message: string, phoneDigits?: string) {
+  return shareMessage(message, phoneDigits);
 }
 
 export async function openPayLink(link: string) {
@@ -205,4 +233,24 @@ export function buildGroupReminderMessage(opts: {
     opts.method?.handle ? `Pay ${opts.payerName} → ${railMeta(opts.method.rail).label}: ${opts.method.handle}` : `Pay ${opts.payerName}`,
     '— sent via Fairpay 💚',
   ].join('\n');
+}
+
+/** Final "who pays whom" message for the group chat once a trip is finished */
+export function buildTripSummaryMessage(opts: {
+  tripName: string;
+  total: number;
+  currency?: string;
+  transfers: { fromName: string; toName: string; amount: number }[];
+  inviteCode?: string;
+}) {
+  const lines = [
+    `*${opts.tripName}* is finished. Total spent: ${formatMoney(opts.total, opts.currency)}`,
+    '',
+    ...(opts.transfers.length
+      ? ['Final settle-up:', ...opts.transfers.map((t) => `• ${t.fromName} pays ${t.toName} ${formatMoney(t.amount, opts.currency)}`)]
+      : ['Everyone is even. Nothing to pay.']),
+  ];
+  if (opts.inviteCode) lines.push('', `Details on Fairpay: ${inviteUrl(opts.inviteCode)}`);
+  lines.push('— sent via Fairpay');
+  return lines.join('\n');
 }

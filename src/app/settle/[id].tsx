@@ -274,16 +274,6 @@ export default function SettleScreen() {
           </>
         ) : null}
 
-        {trip.potCashback > 0 ? (
-          <SoftCard tone="accent" style={{ marginTop: space.xl }}>
-            <Text style={[styles.clearTitle, { color: darkMode ? c.accent : c.accentInk }]}>
-              Group pot · {formatMoney(trip.potCashback, trip.currency)}
-            </Text>
-            <Text style={[styles.clearBody, { color: darkMode ? c.text : c.accentInk }]}>
-              Affiliate cashback credited here
-            </Text>
-          </SoftCard>
-        ) : null}
       </ScrollView>
 
       {unpaid.length > 0 ? (

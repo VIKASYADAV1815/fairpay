@@ -20,7 +20,8 @@ import { FairpayLogo } from '@/components/FairpayLogo';
 import { useColors, useThemeStore } from '@/store/theme';
 import { useAuthStore } from '@/store/auth';
 
-const OTP_LENGTH = 8;
+// must match Supabase → Authentication → Email → "Email OTP Length"
+const OTP_LENGTH = Number(process.env.EXPO_PUBLIC_OTP_LENGTH) || 8;
 
 export default function VerifyOTPScreen() {
   const c = useColors();
@@ -296,7 +297,7 @@ export default function VerifyOTPScreen() {
         <View style={styles.titleBlock}>
           <Text style={[styles.heading, { color: c.text }]}>Enter verification code</Text>
           <Text style={[styles.hint, { color: c.textSecondary }]}>
-            An 8-digit security code was dispatched to
+            A {OTP_LENGTH}-digit security code was dispatched to
           </Text>
           <Text style={[styles.target, { color: c.text }]}>{maskedTarget}</Text>
         </View>

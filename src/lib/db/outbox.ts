@@ -15,6 +15,7 @@ export type Op =
   | { kind: 'updateTrip'; args: [string, Parameters<typeof R.updateTrip>[1]] }
   | { kind: 'deleteTrip'; args: [string] }
   | { kind: 'leaveTrip'; args: [string] }
+  | { kind: 'finishTrip'; args: [string, boolean] }
   | { kind: 'upsertMember'; args: Parameters<typeof R.upsertMember>[0] }
   | { kind: 'updateMember'; args: [string, Parameters<typeof R.updateMember>[1]] }
   | { kind: 'deleteMember'; args: [string] }
@@ -44,6 +45,7 @@ async function run(op: Op): Promise<unknown> {
     case 'updateTrip': return R.updateTrip(...op.args);
     case 'deleteTrip': return R.deleteTrip(...op.args);
     case 'leaveTrip': return R.leaveTrip(...op.args);
+    case 'finishTrip': return R.finishTrip(...op.args);
     case 'upsertMember': return R.upsertMember(op.args);
     case 'updateMember': return R.updateMember(...op.args);
     case 'deleteMember': return R.deleteMember(...op.args);
@@ -55,8 +57,6 @@ async function run(op: Op): Promise<unknown> {
     case 'updateProfile': return R.updateMyProfile(...op.args);
   }
 }
-
-const MAX_TRIES = 8;
 
 export const useOutbox = create<OutboxState>()(
   persist(
@@ -84,8 +84,10 @@ export const useOutbox = create<OutboxState>()(
               }
               set({ queue: get().queue.slice(1), lastError: null });
             } catch (e: any) {
+              // Only drop a change the server has refused for good. Offline, timeouts
+              // and server hiccups keep it queued however long that takes.
               const permanent = e instanceof RemoteError && e.permanent;
-              if (permanent || op.tries + 1 >= MAX_TRIES) {
+              if (permanent) {
                 // drop it; caller reloads server truth for that group
                 if (op.tripId) rejectedTrips.add(op.tripId);
                 // a failed group creation makes every later op for it fail too

@@ -41,7 +41,7 @@ export default function AboutScreen() {
         <View style={[styles.card, { backgroundColor: c.card, borderColor: c.separator }]}>
           <Text style={[styles.cardTitle, { color: c.text }]}>Our Mission</Text>
           <Text style={[styles.cardText, { color: c.textSecondary }]}>
-            Splitting bills on trips, with flatmates, or at dinners shouldn't feel like a chore. Fairpay eliminates awkward money reminders by combining offline-first tracking, AI receipt parsing, instant WhatsApp settlements, and automatic debt simplification.
+            Splitting bills on trips, with flatmates, or at dinners shouldn't feel like a chore. Fairpay eliminates awkward money reminders by combining offline-first tracking, WhatsApp settle-ups, and automatic debt simplification.
           </Text>
         </View>
 
@@ -64,9 +64,9 @@ export default function AboutScreen() {
 
           <View style={[styles.featureCard, { backgroundColor: c.card, borderColor: c.separator }]}>
             <Ionicons name="document-text-outline" size={24} color={c.accent} />
-            <Text style={[styles.featureTitle, { color: c.text }]}>Bank Statements</Text>
+            <Text style={[styles.featureTitle, { color: c.text }]}>PDF Reports</Text>
             <Text style={[styles.featureDesc, { color: c.textSecondary }]}>
-              Export structured, bank-grade PDF reports for groups.
+              Export a clear PDF report for any group.
             </Text>
           </View>
 

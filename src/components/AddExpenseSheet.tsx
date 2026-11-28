@@ -7,13 +7,13 @@ import {
   Pressable,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   Image,
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
 import { SoftCard } from '@/components/SoftCard';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import type { Member, NewExpenseInput } from '@/store/trips';
@@ -54,6 +54,7 @@ export function AddExpenseSheet({
   members,
   groupCurrency,
   defaultPayerId,
+  tripId,
   onClose,
   onAdd,
 }: Props) {
@@ -163,10 +164,17 @@ export function AddExpenseSheet({
     const base64 = result.assets[0].base64 || undefined;
     setReceiptUri(uri);
     setAiBusy(true);
-    const out = await scanReceiptToExpense(uri, base64);
+    const out = await scanReceiptToExpense(uri, base64, tripId);
     setAiBusy(false);
     if (!out.ok) {
-      Alert.alert('Scan failed', out.reason);
+      if (out.needsPlan) {
+        Alert.alert('Free scans used', out.reason, [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'See plans', onPress: () => router.push({ pathname: '/pro', params: { tripId } }) },
+        ]);
+      } else {
+        Alert.alert('Scan failed', out.reason);
+      }
       return;
     }
     setTitle(out.draft.title);
@@ -214,7 +222,7 @@ export function AddExpenseSheet({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={[styles.screen, { backgroundColor: c.bgGrouped }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <View style={styles.header}>
           <Pressable onPress={onClose} hitSlop={12} style={styles.iconBtn}>
@@ -227,6 +235,7 @@ export function AddExpenseSheet({
         <ScrollView
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <Text style={[styles.sectionLabel, { color: c.textSecondary }]}>What for?</Text>
@@ -345,7 +354,7 @@ export function AddExpenseSheet({
             disabled={aiBusy}
             style={[styles.recurRow, { backgroundColor: c.accent, marginTop: space.sm }]}
           >
-            <Ionicons name="sparkles" size={22} color={c.accentInk} />
+            <Ionicons name="scan-outline" size={22} color={c.accentInk} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.recurTitle, { color: c.accentInk }]}>
                 {aiBusy ? 'Scanning…' : 'Scan with AI'}
@@ -478,7 +487,7 @@ export function AddExpenseSheet({
                     </View>
                     {Math.abs(customTotal - parsed) >= 0.01 && (
                       <Text style={[styles.customTotalHint, { color: c.textSecondary }]}>
-                        {customTotal < parsed ? '⚠️ Amounts don\'t add up' : '⚠️ Total exceeds expense'}
+                        {customTotal < parsed ? 'Amounts don\'t add up' : 'Total exceeds expense'}
                       </Text>
                     )}
                   </SoftCard>

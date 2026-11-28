@@ -106,7 +106,8 @@ export default function SignupScreen() {
       if (mode === 'login') {
         // Logging into another account replaces this phone's guest account.
         const guestGroups = useTripStore.getState().trips.length;
-        if ((await isAnonymousSession()) && guestGroups > 0) {
+        const replacingGuest = guestGroups > 0 && (await isAnonymousSession());
+        if (replacingGuest) {
           const go = await new Promise<boolean>((resolve) =>
             Alert.alert(
               'Switch account?',
@@ -118,7 +119,6 @@ export default function SignupScreen() {
             ),
           );
           if (!go) return;
-          useTripStore.getState().reset();
         }
         const { data: pwdData, error: pwdError } = await supabase.auth.signInWithPassword({
           email: cleanEmail,
@@ -126,6 +126,11 @@ export default function SignupScreen() {
         });
 
         if (pwdError) throw pwdError;
+        // clear the guest's data only once the new login has actually worked
+        if (replacingGuest) {
+          useTripStore.getState().reset();
+          useTripStore.getState().sync().catch(() => {});
+        }
 
         if (pwdData?.user && pwdData?.session) {
           const profile = await loadProfile(pwdData.user.id);
@@ -164,7 +169,7 @@ export default function SignupScreen() {
           return;
         }
       } else {
-        // Sign Up with 8-digit OTP verification
+        // Sign Up with email OTP verification
         const userName = name.trim();
         const cleanUpi = upiId.trim();
 
@@ -262,7 +267,7 @@ export default function SignupScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.screen, { backgroundColor: c.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         contentContainerStyle={[

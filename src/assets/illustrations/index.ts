@@ -1,8 +1,6 @@
 /**
- * FairPay Illustrations - Custom SVG components
+ * FairPay Illustrations — theme-aware, currency-neutral.
  */
-
-export { EmptyWallet } from './EmptyWallet';
-export { Diamond } from './Diamond';
+export { GroupsArt } from './GroupsArt';
+export { ReceiptArt } from './ReceiptArt';
 export { SettledUp } from './SettledUp';
-export { CoinStack } from './CoinStack';

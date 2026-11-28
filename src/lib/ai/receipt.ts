@@ -5,6 +5,7 @@
  * EXPO_PUBLIC_AI_SCAN=1.
  */
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { useProStore } from '@/store/pro';
 
 export type LineItem = { name: string; amount: number };
 
@@ -17,14 +18,18 @@ export type ReceiptDraft = {
   lineItems?: LineItem[];
 };
 
-export type ScanResult = { ok: true; draft: ReceiptDraft } | { ok: false; reason: string };
+export type ScanResult = { ok: true; draft: ReceiptDraft } | { ok: false; reason: string; needsPlan?: boolean };
 
 export function isAiScanEnabled(): boolean {
   return Boolean(isSupabaseConfigured()) && process.env.EXPO_PUBLIC_AI_SCAN === '1';
 }
 
-export async function scanReceiptToExpense(_imageUri: string, base64Data?: string): Promise<ScanResult> {
+export async function scanReceiptToExpense(_imageUri: string, base64Data?: string, tripId?: string): Promise<ScanResult> {
   if (!isAiScanEnabled()) return { ok: false, reason: 'AI scan is not available yet.' };
+  const pro = useProStore.getState();
+  if (!pro.canScan(tripId)) {
+    return { ok: false, needsPlan: true, reason: 'You used your free scans for this month. A Trip Pass or Pro gives unlimited scans.' };
+  }
   if (!base64Data) return { ok: false, reason: 'Could not read the photo. Try another one.' };
   if (base64Data.length > 7_000_000) return { ok: false, reason: 'Photo is too large. Try a smaller one.' };
   try {
@@ -34,6 +39,7 @@ export async function scanReceiptToExpense(_imageUri: string, base64Data?: strin
     if (error) throw error;
     const amount = Number(data?.amount);
     if (!(amount > 0)) return { ok: false, reason: "Couldn't find a total on this bill." };
+    pro.recordScan(); // only successful scans use up the free quota
     return {
       ok: true,
       draft: {

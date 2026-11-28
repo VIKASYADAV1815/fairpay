@@ -4,7 +4,7 @@
  */
 import React, { useEffect } from 'react';
 import { View, StyleSheet } from 'react-native';
-import Svg, { Defs, LinearGradient, Stop, Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Stop, Circle, Path } from 'react-native-svg';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -38,11 +38,10 @@ function Ring({ size }: { size: number }) {
 }
 
 const CONFETTI = [
-  { x: 14, y: 22, c: '#B2FF24', r: 20 },
-  { x: 96, y: 18, c: '#38BDF8', r: -25 },
-  { x: 104, y: 70, c: '#FBBF24', r: 35 },
-  { x: 10, y: 78, c: '#A855F7', r: -15 },
-  { x: 58, y: 6, c: '#FF6B8B', r: 10 },
+  { x: 16, y: 30, c: '#B2FF24', r: 5 },
+  { x: 100, y: 26, c: '#38BDF8', r: 4 },
+  { x: 104, y: 84, c: '#B2FF24', r: 3 },
+  { x: 14, y: 88, c: '#A855F7', r: 4 },
 ];
 
 export const SettledUp: React.FC<Props> = ({ width = 120, height = 120, animated = true }) => {
@@ -68,9 +67,7 @@ export const SettledUp: React.FC<Props> = ({ width = 120, height = 120, animated
       </Badge>
       {CONFETTI.map((p, i) => (
         <Dot key={i} {...(animated ? { delay: i * 220 } : {})} style={{ position: 'absolute', left: p.x * s, top: p.y * s }}>
-          <Svg width={8 * s} height={8 * s} viewBox="0 0 8 8">
-            <Rect width={8} height={4} rx={1.5} fill={p.c} transform={`rotate(${p.r} 4 2)`} y={2} />
-          </Svg>
+          <View style={{ width: p.r * 2 * s, height: p.r * 2 * s, borderRadius: p.r * s, backgroundColor: p.c }} />
         </Dot>
       ))}
     </View>

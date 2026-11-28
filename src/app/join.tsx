@@ -158,7 +158,7 @@ export default function JoinScreen() {
         </>
       ) : (
         <>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: space.xl }}>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: space.xl }}>
             <FadeIn>
               <Text style={[styles.sub, { color: c.textSecondary, marginBottom: 4 }]}>You're joining</Text>
               <Text style={[styles.hero, { color: c.text }]}>{preview.name}</Text>
