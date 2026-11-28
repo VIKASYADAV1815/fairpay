@@ -12,6 +12,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MotiView } from 'moti';
+import { MemberAvatar } from '@/components/MemberAvatar';
 import { GiantAmount } from '@/components/GiantAmount';
 import { SoftCard } from '@/components/SoftCard';
 import { FadeIn } from '@/components/FadeIn';
@@ -26,8 +27,13 @@ import { ExpenseStatusBadge } from '@/components/ExpenseStatusBadge';
 import { EmptyState } from '@/components/EmptyState';
 import { ExpenseFilters, ExpenseFilterState } from '@/components/ExpenseFilters';
 import { SyncingBadge } from '@/components/SyncingBadge';
-import { useTripStore, type ExpenseStatus, type Expense } from '@/store/trips';
-import { useNotificationStore, PaymentConfirmation } from '@/store/notifications';
+import {
+  useTripStore,
+  pendingConfirmationsFor,
+  tripTotal,
+  type ExpenseStatus,
+  type Expense,
+} from '@/store/trips';
 import { useProStore } from '@/store/pro';
 import { useRemindersStore, getOverdueExpenses } from '@/store/reminders';
 import { useAuthStore } from '@/store/auth';
@@ -35,11 +41,15 @@ import { useColors, useThemeStore } from '@/store/theme';
 import { shareTripPdf } from '@/lib/report';
 import { computeBalances } from '@/lib/settle';
 import { currencySymbol, formatMoney } from '@/lib/currency';
-import { sendExpenseNotifications, sendPaymentReminder } from '@/lib/settlePay';
+import {
+  buildExpenseGroupMessage,
+  buildPayLink,
+  openWhatsAppWithMessage,
+  sendPaymentReminder,
+} from '@/lib/settlePay';
+import { remindUnpaid } from '@/lib/db/remote';
+import { memberPayMethod } from '@/store/trips';
 import { formatRelativeTime, getTimeGroup, getTimeGroupLabel } from '@/lib/time';
-import { subscribeToTripExpenses } from '@/lib/api/expenses';
-import { subscribeToTripMembers } from '@/lib/api/members';
-import { isCloudEnabled } from '@/lib/storage';
 import { space, type } from '@/theme/tokens';
 import { enter, spring } from '@/theme/motion';
 
@@ -66,50 +76,17 @@ export default function TripScreen() {
   const isPro = useProStore((s) => s.isPro);
   const isTripUnlocked = useProStore((s) => s.isTripUnlocked);
   const hasTripAccess = isPro || (trip?.id ? isTripUnlocked(trip.id) : false);
-  const addConfirmation = useNotificationStore((s) => s.addConfirmation);
-  const removeConfirmation = useNotificationStore((s) => s.removeConfirmation);
-  const markSeen = useNotificationStore((s) => s.markSeen);
+  const setSplitStatus = useTripStore((s) => s.setSplitStatus);
   
-  // Real-time sync: Subscribe to cloud updates
+  // Live updates come from the app-wide realtime subscription (src/lib/session.ts);
+  // pull once when the screen opens in case we were offline.
   useEffect(() => {
-    if (!id || !isCloudEnabled()) return;
-
-    console.log('[TripScreen] Setting up real-time sync for group:', id);
-
-    // Initial fetch to sync any remote changes
-    useTripStore.getState().syncTripFromCloud(id);
-
-    // Subscribe to expense changes
-    const expenseSub = subscribeToTripExpenses(id, () => {
-      console.log('[TripScreen] Real-time expense update detected, syncing...');
-      useTripStore.getState().syncTripFromCloud(id);
-    });
-
-    // Subscribe to member changes
-    const membersSub = subscribeToTripMembers(id, () => {
-      console.log('[TripScreen] Real-time member update detected, syncing...');
-      useTripStore.getState().syncTripFromCloud(id);
-    });
-
-    return () => {
-      expenseSub.unsubscribe();
-      membersSub.unsubscribe();
-    };
+    if (id) useTripStore.getState().sync().catch(() => {});
   }, [id]);
-  
-  // Use store getter to avoid selector re-render issues
-  const [pendingConfirmations, setPendingConfirmations] = useState<PaymentConfirmation[]>([]);
-  
-  // Only update when notification count changes (tracked via store subscription)
-  const notificationCount = useNotificationStore((s) => s.pendingConfirmations.length);
-  
-  useEffect(() => {
-    if (id) {
-      // Get notifications directly from store instead of using getForTrip
-      const allNotifications = useNotificationStore.getState().pendingConfirmations;
-      setPendingConfirmations(allNotifications.filter((n) => n.tripId === id));
-    }
-  }, [id, notificationCount]); // Removed getForTrip dependency
+
+  // Payments friends marked as done that I (the payer) need to confirm
+  const pendingConfirmations = useMemo(() => pendingConfirmationsFor(trip), [trip]);
+  const [hiddenConfirmations, setHiddenConfirmations] = useState<string[]>([]);
 
   const [crewOpen, setCrewOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
@@ -140,9 +117,7 @@ export default function TripScreen() {
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
-    if (id && isCloudEnabled()) {
-      await useTripStore.getState().syncTripFromCloud(id);
-    }
+    await useTripStore.getState().sync().catch(() => {});
     setRefreshing(false);
   }, [id]);
 
@@ -195,20 +170,9 @@ export default function TripScreen() {
               {
                 text: '✓ Yes, I paid',
                 onPress: () => {
-                  // Toggle payment status
-                  toggleExpenseSplit(trip.id, confirmPayment, memberId);
-                  
-                  // Add notification for payer
-                  if (member) {
-                    addConfirmation({
-                      tripId: trip.id,
-                      expenseId: expense.id,
-                      memberId: member.id,
-                      memberName: member.name,
-                      amount: split.amount,
-                      expenseTitle: expense.title,
-                    });
-                  }
+                  // "I paid" → payer gets a notification to confirm
+                  const payerOnApp = !!trip.members.find((m) => m.id === expense.paidById)?.userId;
+                  setSplitStatus(trip.id, confirmPayment, memberId, payerOnApp ? 'marked' : 'paid');
                   
                   // Show success feedback with better copy
                   Alert.alert(
@@ -226,22 +190,19 @@ export default function TripScreen() {
     }
   }, [confirmPayment, memberId, trip?.id]); // Only depend on trip.id, not entire trip object
 
-  const total = useMemo(
-    () => trip?.expenses.reduce((a, e) => a + e.amount, 0) ?? 0,
-    [trip?.expenses],
-  );
+  const total = useMemo(() => (trip ? tripTotal(trip) : 0), [trip]);
 
   const balances = useMemo(
     () => {
       if (!trip) return [];
       try {
-        return computeBalances(trip.members, trip.expenses);
+        return computeBalances(trip.members, trip.expenses, trip.paidTransfers);
       } catch (error) {
         console.error('Error computing balances:', error);
         return [];
       }
     },
-    [trip?.members, trip?.expenses],
+    [trip?.members, trip?.expenses, trip?.paidTransfers],
   );
 
   const filteredExpenses = useMemo(() => {
@@ -381,75 +342,33 @@ export default function TripScreen() {
 
   const handleToggleSplit = (expenseId: string, memberId: string) => {
     const expense = trip.expenses.find((e) => e.id === expenseId);
-    if (!expense) return;
-
-    const split = expense.splits.find((s) => s.memberId === memberId);
-    if (!split) return;
-
-    const member = trip.members.find((m) => m.id === memberId);
-    const payer = trip.members.find((m) => m.id === expense.paidById);
-
-    if (!split.isPaid) {
-      // Member is marking as paid - toggle and create notification for payer
-      toggleExpenseSplit(trip.id, expenseId, memberId);
-      
-      if (member && payer) {
-        // Add notification for payer to confirm
-        addConfirmation({
-          tripId: trip.id,
-          expenseId: expense.id,
-          memberId: member.id,
-          memberName: member.name,
-          amount: split.amount,
-          expenseTitle: expense.title,
-        });
-      }
-      
-      // Show success feedback to the person who marked paid
+    const payer = trip.members.find((m) => m.id === expense?.paidById);
+    const next = toggleExpenseSplit(trip.id, expenseId, memberId);
+    if (next === 'marked') {
+      Alert.alert('✓ Marked as paid', `${payer?.name || 'The payer'} will get a notification to confirm.`);
+    } else if (next === null) {
       Alert.alert(
-        '✓ Marked as paid',
-        `${payer?.name || 'The payer'} will be notified to confirm receipt.`,
-        [{ text: 'OK' }],
-      );
-    } else {
-      // Payer is unmarking - simpler flow
-      toggleExpenseSplit(trip.id, expenseId, memberId);
-    }
-  };
-
-  const handleConfirmPayment = (notificationId: string, expenseId: string, memberId: string) => {
-    // Payment already marked by member, payer just needs to acknowledge
-    // Since isPaid is already true, we just remove the notification
-    removeConfirmation(notificationId);
-    
-    // Optional: Show success message
-    const expense = trip.expenses.find((e) => e.id === expenseId);
-    const member = trip.members.find((m) => m.id === memberId);
-    
-    if (expense && member) {
-      Alert.alert(
-        '✓ Payment confirmed',
-        `${member.name}'s payment for ${expense.title} has been confirmed.`,
-        [{ text: 'OK' }],
+        'Only they can update this',
+        `Only ${payer?.name || 'the payer'} or the person who owes can change this payment.`,
       );
     }
   };
 
-  const handleRejectPayment = (notificationId: string, expenseId: string, memberId: string) => {
+  const handleConfirmPayment = (_id: string, expenseId: string, memberId: string) => {
+    setSplitStatus(trip.id, expenseId, memberId, 'paid');
+  };
+
+  const handleRejectPayment = (_id: string, expenseId: string, memberId: string) => {
+    const member = trip.members.find((m) => m.id === memberId);
     Alert.alert(
-      'Reject payment?',
-      'This will unmark the payment. The person will need to mark it as paid again.',
+      'Not received?',
+      `${member?.name || 'They'} will be told the payment hasn't arrived yet.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Reject',
+          text: 'Not received',
           style: 'destructive',
-          onPress: () => {
-            // Unmark the payment
-            toggleExpenseSplit(trip.id, expenseId, memberId);
-            // Remove notification
-            removeConfirmation(notificationId);
-          },
+          onPress: () => setSplitStatus(trip.id, expenseId, memberId, 'unpaid'),
         },
       ],
     );
@@ -465,42 +384,45 @@ export default function TripScreen() {
 
     if (!member || !payer || !split) return;
 
+    const sendWhatsApp = async () => {
+      try {
+        await sendPaymentReminder({
+          member,
+          payer,
+          expense: { id: expense.id, title: expense.title, amount: expense.amount },
+          splitAmount: split.amount,
+          tripId: trip.id,
+          tripName: trip.name,
+          currency: expense.currency,
+        });
+      } catch {
+        Alert.alert('Could not open WhatsApp', 'Try again.');
+      }
+    };
+
     Alert.alert(
       'Send reminder?',
-      `Send WhatsApp reminder to ${member.name} for ${formatMoney(split.amount, trip.currency)}?`,
+      `${member.name} owes ${formatMoney(split.amount, expense.currency)} for ${expense.title}.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Send',
-          onPress: async () => {
-            try {
-              await sendPaymentReminder({
-                member,
-                payer,
-                expense: {
-                  id: expense.id,
-                  title: expense.title,
-                  amount: expense.amount,
+        ...(member.userId
+          ? [
+              {
+                text: 'App notification',
+                onPress: async () => {
+                  try {
+                    await remindUnpaid(expense.id);
+                    Alert.alert('✓ Reminder sent', 'Everyone who still owes on this got a notification.');
+                  } catch {
+                    Alert.alert('You are offline', 'Try again, or send it on WhatsApp.');
+                  }
                 },
-                splitAmount: split.amount,
-                tripId: trip.id,
-                tripName: trip.name,
-                currency: trip.currency,
-              });
-              
-              Alert.alert(
-                '✓ Reminder sent',
-                `WhatsApp reminder sent to ${member.name}.`,
-                [{ text: 'OK' }],
-              );
-            } catch (error) {
-              Alert.alert(
-                'Could not send',
-                'Failed to open WhatsApp. Try again.',
-                [{ text: 'OK' }],
-              );
-            }
-          },
+              },
+            ]
+          : []),
+        {
+          text: 'WhatsApp',
+          onPress: sendWhatsApp,
         },
       ],
     );
@@ -520,11 +442,17 @@ export default function TripScreen() {
     ]);
   };
 
+  const iAmOwner = trip.members.find((m) => m.id === trip.myMemberId)?.role === 'owner';
   const confirmDeleteGroup = () => {
-    Alert.alert('Delete group?', `Remove “${trip.name}” and all its spends?`, [
+    Alert.alert(
+      iAmOwner ? 'Delete group?' : 'Leave group?',
+      iAmOwner
+        ? `Delete “${trip.name}” and all its expenses for everyone?`
+        : `You will no longer see “${trip.name}”. Your expenses stay for the others.`,
+      [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete',
+        text: iAmOwner ? 'Delete' : 'Leave',
         style: 'destructive',
         onPress: () => {
           removeTrip(trip.id);
@@ -532,6 +460,47 @@ export default function TripScreen() {
         },
       },
     ]);
+  };
+
+  /** After adding an expense: friends on the app get a push from the server;
+   *  offer one WhatsApp message for the group chat (covers friends not on the app). */
+  const afterExpenseAdded = (expense: Expense) => {
+    const payer = trip.members.find((m) => m.id === expense.paidById);
+    const debtors = expense.splits.filter((s) => s.memberId !== expense.paidById && s.amount > 0);
+    const offApp = debtors.filter((s) => !trip.members.find((m) => m.id === s.memberId)?.userId);
+    const onAppNames = debtors
+      .map((s) => trip.members.find((m) => m.id === s.memberId))
+      .filter((m) => m?.userId)
+      .map((m) => m!.name);
+    const payerMethod = payer ? memberPayMethod(payer) : undefined;
+    const message = buildExpenseGroupMessage({
+      payerName: payer?.name ?? 'Someone',
+      title: expense.title,
+      amount: expense.amount,
+      currency: expense.currency,
+      tripName: trip.name,
+      shares: debtors.map((s) => ({
+        name: trip.members.find((m) => m.id === s.memberId)?.name ?? 'Friend',
+        amount: s.amount,
+      })),
+      payerMethod,
+      payLinkFor: (amount) =>
+        buildPayLink({ method: payerMethod, payeeName: payer?.name ?? '', amount, currency: expense.currency, note: expense.title }),
+      inviteCode: offApp.length ? trip.inviteCode || undefined : undefined,
+    });
+    if (!debtors.length) return;
+    const notified = onAppNames.length ? `${onAppNames.join(', ')} ${onAppNames.length === 1 ? 'gets' : 'get'} a notification now.` : '';
+    if (offApp.length) {
+      const names = offApp.map((s) => trip.members.find((m) => m.id === s.memberId)?.name).join(', ');
+      Alert.alert(
+        'Expense added ✓',
+        `${notified}${notified ? '\n\n' : ''}${names} ${offApp.length === 1 ? "isn't" : "aren't"} on Fairpay yet — send the split to your WhatsApp group?`,
+        [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Share on WhatsApp', onPress: () => openWhatsAppWithMessage(message).catch(() => {}) },
+        ],
+      );
+    }
   };
 
   const filters: { id: SpendFilter; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -612,20 +581,18 @@ export default function TripScreen() {
         </FadeIn>
 
         {/* Payment Confirmation Banners */}
-        {pendingConfirmations.length > 0 && (
+        {pendingConfirmations.some((n) => !hiddenConfirmations.includes(n.id)) && (
           <View style={styles.notificationSection}>
-            {pendingConfirmations.map((notification) => (
+            {pendingConfirmations
+              .filter((n) => !hiddenConfirmations.includes(n.id))
+              .map((notification) => (
               <PaymentConfirmationBanner
                 key={notification.id}
                 notification={notification}
-                currency={trip.currency}
+                currency={notification.currency}
                 onConfirm={() => handleConfirmPayment(notification.id, notification.expenseId, notification.memberId)}
                 onDeny={() => handleRejectPayment(notification.id, notification.expenseId, notification.memberId)}
-                onDismiss={() => {
-                  markSeen(notification.id);
-                  // Optionally remove after a delay
-                  setTimeout(() => removeConfirmation(notification.id), 5000);
-                }}
+                onDismiss={() => setHiddenConfirmations((h) => [...h, notification.id])}
               />
             ))}
           </View>
@@ -709,11 +676,11 @@ export default function TripScreen() {
                 >
                   <SoftCard style={styles.balanceRow}>
                     <View style={styles.balLeft}>
-                      <View style={[styles.balAvatar, { backgroundColor: c.accent }]}>
-                        <Text style={[styles.balAvatarText, { color: c.accentInk }]}>
-                          {b.name.slice(0, 1).toUpperCase()}
-                        </Text>
-                      </View>
+                      <MemberAvatar
+                        name={b.name}
+                        avatarUri={trip.members.find((m) => m.id === b.memberId)?.avatar}
+                        size={36}
+                      />
                       <Text style={[styles.balName, { color: c.text }]}>{b.name}</Text>
                     </View>
                     <Text
@@ -850,7 +817,7 @@ export default function TripScreen() {
                         </View>
                         <View style={styles.expRight}>
                           <Text style={[styles.expAmount, { color: c.text }]}>
-                            {formatMoney(e.amount, trip.currency)}
+                            {formatMoney(e.amount, e.currency)}
                           </Text>
                         </View>
                       </SoftCard>
@@ -925,7 +892,7 @@ export default function TripScreen() {
                       </View>
                       <View style={styles.expRight}>
                         <Text style={[styles.expAmount, { color: c.text, fontWeight: '700' }]}>
-                          {formatMoney(e.amount, trip.currency)}
+                          {formatMoney(e.amount, e.currency)}
                         </Text>
                       </View>
                     </SoftCard>
@@ -939,7 +906,7 @@ export default function TripScreen() {
         )}
 
         <Pressable onPress={confirmDeleteGroup} style={{ marginTop: space.xxl }}>
-          <Text style={[styles.deleteGroup, { color: c.danger }]}>Delete group</Text>
+          <Text style={[styles.deleteGroup, { color: c.danger }]}>{iAmOwner ? 'Delete group' : 'Leave group'}</Text>
         </Pressable>
       </ScrollView>
 
@@ -987,22 +954,11 @@ export default function TripScreen() {
         tripId={trip.id}
         tripName={trip.name}
         onClose={() => setExpenseOpen(false)}
-        onAdd={async (data) => {
-          addExpense(trip.id, data);
-          
-          // Send WhatsApp notifications to unpaid members
-          try {
-            await sendExpenseNotifications({
-              expense: { ...data, id: 'temp' }, // ID will be assigned by store
-              members: trip.members,
-              tripId: trip.id,
-              tripName: trip.name,
-              currency: trip.currency,
-            });
-          } catch (error) {
-            // Silent fail - expense is already added, notifications are optional
-            console.warn('Failed to send WhatsApp notifications:', error);
-          }
+        groupCurrency={trip.currency}
+        defaultPayerId={trip.myMemberId}
+        onAdd={(data) => {
+          const created = addExpense(trip.id, data);
+          if (created) setTimeout(() => afterExpenseAdded(created), 350);
         }}
       />
 
@@ -1102,11 +1058,15 @@ const styles = StyleSheet.create({
   },
   metaText: {
     ...type.caption1,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   metaMutedText: {
     ...type.caption1,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   notificationSection: {
     marginTop: space.md,
@@ -1128,11 +1088,15 @@ const styles = StyleSheet.create({
   },
   toolText: {
     ...type.footnote,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   sectionTitle: {
     ...type.footnote,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: '500',
+    letterSpacing: 0.1,
     marginBottom: space.sm,
   },
   filterRow: { gap: space.sm, paddingBottom: space.md },
@@ -1144,7 +1108,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 100,
   },
-  filterText: { ...type.footnote, fontWeight: '700' },
+  filterText: { ...type.footnote, fontSize: 12.5, fontWeight: '500', letterSpacing: -0.1 },
   ctaCard: { marginBottom: space.sm },
   ctaTitle: { ...type.title3 },
   ctaBody: {
@@ -1167,23 +1131,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  balAvatarText: { ...type.subheadline },
-  balName: { ...type.subheadline },
-  balNet: { ...type.headline },
+  balAvatarText: { ...type.subheadline, fontWeight: '500' },
+  balName: { ...type.subheadline, fontWeight: '500' },
+  balNet: { ...type.headline, fontWeight: '600' },
   empty: {
     alignItems: 'center',
     paddingVertical: space.xxxl,
   },
-  emptyTitle: { ...type.subheadline, textAlign: 'center', marginTop: space.sm },
+  emptyTitle: { ...type.subheadline, textAlign: 'center', marginTop: space.sm, fontWeight: '500' },
   emptyBody: {
     ...type.caption1,
     marginTop: 4,
     textAlign: 'center',
+    fontWeight: '300',
   },
   list: { gap: space.sm },
   groupHeader: {
     ...type.footnote,
-    fontWeight: '700',
+    fontSize: 11.5,
+    fontWeight: '500',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginTop: space.lg,
@@ -1212,8 +1178,9 @@ const styles = StyleSheet.create({
   },
   expTitle: {
     ...type.subheadline,
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   expMetaRow: {
     flexDirection: 'row',

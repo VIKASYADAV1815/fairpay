@@ -7,7 +7,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { SoftCard } from '@/components/SoftCard';
 import { FadeIn } from '@/components/FadeIn';
 import { EmptyState } from '@/components/EmptyState';
-import { useTripStore } from '@/store/trips';
+import { useTripStore, tripTotal } from '@/store/trips';
 import { useColors } from '@/store/theme';
 import { formatMoney } from '@/lib/currency';
 import { space, type } from '@/theme/tokens';
@@ -19,7 +19,7 @@ export default function HistoryScreen() {
   const trips = useTripStore((s) => s.trips);
 
   const live = trips.map((t) => {
-    const total = t.expenses.reduce((a, e) => a + e.amount, 0);
+    const total = tripTotal(t);
     const hasUnpaid = t.expenses.some((e) => e.splits.some((s) => !s.isPaid));
     return {
       id: t.id,

@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join a group on Fairpay</title><meta property="og:title" content="Join my group on Fairpay"><meta property="og:description" content="Split trip & flat expenses, settle on UPI / PayPal in one tap.">
+<link rel="stylesheet" href="style.css"></head><body><div class="card">
+<div class="logo">fair<span>pay</span></div>
+<h1>You're invited 🎉</h1><p>Join the group to see who paid what and settle up in one tap.</p>
+<div class="code" id="code">——</div>
+<a class="btn primary" id="open" href="#">Open in Fairpay</a>
+<a class="btn secondary" id="get" href="#">Get the app (free)</a>
+<small>Already installed? “Open in Fairpay”. New? Install, then tap this link again or enter the code.</small>
+</div><script src="common.js"></script><script>
+var code=(qp('code')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,10);
+txt('code',code||'——');
+var deep='fairpay://join/'+code;
+document.getElementById('open').href=deep;
+document.getElementById('get').href=PLAY+'&referrer='+encodeURIComponent('invite='+code);
+if(code&&/Android|iPhone|iPad/i.test(navigator.userAgent)){setTimeout(function(){location.href=deep},300)}
+</script></body></html>

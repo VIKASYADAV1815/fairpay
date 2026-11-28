@@ -6,13 +6,28 @@ import { Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MotiView } from 'moti';
 import { useColors } from '@/store/theme';
-import { useSyncStatus } from '@/lib/sync-manager';
+import { useTripStore } from '@/store/trips';
+import { useOutbox } from '@/lib/db/outbox';
+
+type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
+
+/** idle when everything is on the server; offline when changes are waiting */
+function useSyncStatus(): SyncStatus {
+  const syncing = useTripStore((s) => s.syncing);
+  const error = useTripStore((s) => s.error);
+  const queued = useOutbox((s) => s.queue.length);
+  if (syncing && queued > 0) return 'syncing';
+  if (queued > 0) return 'offline';
+  if (error) return 'error';
+  return 'idle';
+}
 
 export function SyncingBadge() {
   const colors = useColors();
   const status = useSyncStatus();
 
   if (status === 'idle') return null;
+  const label = status === 'offline' ? 'Will sync when online' : undefined;
 
   const config = {
     syncing: {
@@ -52,7 +67,7 @@ export function SyncingBadge() {
         <Ionicons name={config.icon!} size={14} color={config.color} />
       )}
       <Text style={[styles.text, { color: config.color }]}>
-        {config.text}
+        {label ?? config.text}
       </Text>
     </MotiView>
   );

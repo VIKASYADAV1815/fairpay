@@ -1,58 +1,83 @@
+/**
+ * Groups, members, expenses and settle-ups.
+ *
+ * Local-first: every action updates the phone instantly and queues the
+ * same change in the outbox (src/lib/db/outbox.ts), which syncs to
+ * Supabase in order. The server is the source of truth: after a sync we
+ * reload groups that have no pending local changes.
+ */
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CurrencyCode } from '@/lib/currency';
-import { DEFAULT_CURRENCY } from '@/lib/currency';
+import { DEFAULT_CURRENCY, roundMoney } from '@/lib/currency';
 import type { PayRail, PaymentMethod } from '@/lib/payments';
 import { fromLegacyUpi, primaryHandle } from '@/lib/payments';
-import { syncManager } from '@/lib/sync-manager';
-import { isCloudEnabled } from '@/lib/storage';
+import { newId } from '@/lib/ids';
+import { useOutbox } from '@/lib/db/outbox';
+import * as R from '@/lib/db/remote';
+
+// ------------------------------------------------------------------ types
 
 export type Member = {
   id: string;
   name: string;
   avatar?: string;
-  /** @deprecated use paymentMethods — kept for older persisted data */
+  /** Fairpay account linked to this member; null = friend not on the app (yet) */
+  userId?: string | null;
+  role?: 'owner' | 'member';
+  phone?: string;
+  /** @deprecated use paymentMethods — kept for older UI */
   upiId?: string;
   paymentMethods?: PaymentMethod[];
+  leftAt?: string;
 };
 
 export function memberPayMethod(m: Member): PaymentMethod | undefined {
   return primaryHandle(m.paymentMethods) ?? fromLegacyUpi(m.upiId)[0];
 }
 
+/** unpaid → marked ("I paid", waiting for payer) → paid (confirmed) */
+export type SplitStatus = 'unpaid' | 'marked' | 'paid';
+
+/** @deprecated legacy filter values still used by some screens */
 export type ExpenseStatus = 'pending' | 'received' | 'settled';
 
-/** Per-person split tracking */
 export type ExpenseSplit = {
   memberId: string;
+  /** share in the expense's own currency */
   amount: number;
-  /** Has this person paid their share? */
+  status: SplitStatus;
+  /** status === 'paid' (kept for existing UI) */
   isPaid: boolean;
   paidAt?: string;
+  markedAt?: string;
 };
 
 export type Expense = {
   id: string;
   title: string;
   amount: number;
+  /** currency the bill was paid in */
+  currency: CurrencyCode;
+  /** multiply by this to get the group currency (1 when same) */
+  fxRate: number;
   paidById: string;
-  /** Per-person split amounts and payment status */
   splits: ExpenseSplit[];
-  /** @deprecated - kept for migration from old format */
-  splitAmongIds?: string[];
-  /** @deprecated - kept for migration from old format */
-  customSplitAmounts?: Record<string, number>;
-  /** @deprecated - kept for migration from old format */
-  status?: ExpenseStatus;
+  /** when it was spent (shown in lists) */
   createdAt: string;
-  recurring?: boolean;
-  /** Free-form tag — user decides (Travel, Office, Rent…) */
+  createdBy?: string;
   tag?: string;
-  /** Local receipt image URI */
+  note?: string;
+  /** local-only receipt photo */
   receiptUri?: string;
+  /** @deprecated */
+  recurring?: boolean;
+  /** @deprecated */
+  status?: ExpenseStatus;
 };
 
+/** A recorded settle-up: from paid to `amount` (group currency) */
 export type PaidTransfer = {
   id: string;
   fromId: string;
@@ -61,739 +86,556 @@ export type PaidTransfer = {
   paidAt: string;
 };
 
-/** Group = any shared money context (travel, office, flat, party…) */
 export type Trip = {
   id: string;
   name: string;
-  /** Optional free label user picked or typed */
   purpose?: string;
-  /** Display + settle currency for this group */
   currency: CurrencyCode;
-  /** 6-char local invite — backend will mint later */
+  /** '' until the server has issued one */
   inviteCode: string;
   members: Member[];
   expenses: Expense[];
   paidTransfers: PaidTransfer[];
   potCashback: number;
   createdAt: string;
+  /** my member row in this group */
+  myMemberId?: string;
+  createdBy?: string;
 };
 
+export type NewExpenseInput = {
+  title: string;
+  amount: number;
+  paidById: string;
+  splits: { memberId: string; amount: number }[];
+  currency?: CurrencyCode;
+  fxRate?: number;
+  tag?: string;
+  note?: string;
+  receiptUri?: string;
+  spentAt?: string;
+  /** @deprecated ignored */
+  recurring?: boolean;
+};
+
+type Me = { userId: string | null; name: string; avatar?: string; paymentMethods: PaymentMethod[] };
+
 type TripStore = {
-  /** Schema version for migration logic */
   version: number;
   trips: Trip[];
-  
-  /** Cloud sync state */
   loading: boolean;
   syncing: boolean;
   error: string | null;
-  
-  addTrip: (
-    name: string,
-    purpose?: string,
-    currency?: CurrencyCode,
-    /** Seed you as first member — groups still need 2+ to split */
-    creatorName?: string,
-  ) => Trip;
-  addMember: (
-    tripId: string,
-    name: string,
-    pay?: { rail?: PayRail; handle?: string } | string,
-  ) => void;
+  lastSyncedAt: string | null;
+
+  /** Push queued changes, then pull everything the user can see */
+  sync: () => Promise<void>;
+  /** @deprecated use sync() */
+  syncTripFromCloud: (tripId?: string) => Promise<void>;
+  reset: () => void;
+
+  addTrip: (name: string, purpose?: string, currency?: CurrencyCode, creatorName?: string) => Trip;
+  updateTrip: (tripId: string, data: { name?: string; purpose?: string; currency?: CurrencyCode }) => void;
+  /** Owner deletes for everyone; others leave */
+  removeTrip: (tripId: string) => void;
+
+  addMember: (tripId: string, name: string, pay?: { rail?: PayRail; handle?: string } | string) => Member | null;
   updateMember: (
     tripId: string,
     memberId: string,
-    data: {
-      name?: string;
-      avatar?: string;
-      upiId?: string;
-      paymentMethods?: PaymentMethod[];
-    },
+    data: { name?: string; avatar?: string; upiId?: string; paymentMethods?: PaymentMethod[]; phone?: string },
   ) => void;
-  removeMember: (tripId: string, memberId: string) => void;
-  addExpense: (
-    tripId: string,
-    data: {
-      title: string;
-      amount: number;
-      paidById: string;
-      splits: ExpenseSplit[];
-      recurring?: boolean;
-      tag?: string;
-      receiptUri?: string;
-    },
-  ) => void;
-  updateExpense: (
-    tripId: string,
-    expenseId: string,
-    data: Partial<Pick<Expense, 'title' | 'amount' | 'tag' | 'recurring' | 'receiptUri' | 'paidById' | 'splits'>>,
-  ) => void;
-  /** Mark a specific person's share as paid/unpaid */
-  toggleExpenseSplit: (tripId: string, expenseId: string, memberId: string) => void;
+  /** false when the person is part of an expense or settle-up */
+  removeMember: (tripId: string, memberId: string) => boolean;
+
+  addExpense: (tripId: string, data: NewExpenseInput) => Expense | null;
+  updateExpense: (tripId: string, expenseId: string, data: Partial<NewExpenseInput>) => void;
   removeExpense: (tripId: string, expenseId: string) => void;
-  removeTrip: (tripId: string) => void;
-  addCashback: (tripId: string, amount: number) => void;
+
+  /** Smart toggle from the current user's point of view. Returns the new status (or null if not allowed). */
+  toggleExpenseSplit: (tripId: string, expenseId: string, memberId: string) => SplitStatus | null;
+  setSplitStatus: (tripId: string, expenseId: string, memberId: string, status: SplitStatus) => void;
+
+  joinByInviteCodeAsync: (code: string, yourName?: string, claimMemberId?: string | null) => Promise<Trip | null>;
+  /** @deprecated use joinByInviteCodeAsync */
   joinByInviteCode: (code: string, yourName?: string) => Trip | null;
-  joinByInviteCodeAsync: (code: string, yourName?: string) => Promise<Trip | null>;
-  syncTripFromCloud: (tripId: string) => Promise<void>;
-  markTransferPaid: (
-    tripId: string,
-    data: { fromId: string; toId: string; amount: number },
-  ) => void;
+
+  markTransferPaid: (tripId: string, data: { fromId: string; toId: string; amount: number }) => void;
   unmarkTransferPaid: (tripId: string, paidId: string) => void;
+
   getTripTotal: (tripId: string) => number;
+  addCashback: (tripId: string, amount: number) => void;
 };
-
-const uid = (prefix: string) => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-function makeInviteCode() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < 6; i++) {
-    out += alphabet[Math.floor(Math.random() * alphabet.length)];
-  }
-  return out;
-}
 
 export function transferKey(fromId: string, toId: string, amount: number) {
   return `${fromId}|${toId}|${amount.toFixed(2)}`;
 }
 
-export function mapCloudTripToLocal(
-  cloudTrip: any,
-  cloudMembers: any[],
-  cloudExpenses: any[],
-): Trip {
-  const members: Member[] = (cloudMembers || []).map((m: any) => {
-    const u = m.user || {};
-    const rawMethods = m.payment_methods || u.payment_methods || [];
-    const pm = Array.isArray(rawMethods) ? rawMethods : [];
-    const upi = pm.find?.((p: any) => p?.rail === 'upi')?.handle;
-    return {
-      id: m.user_id || m.id,
-      name: u.name || m.name || 'Member',
-      upiId: upi,
-      paymentMethods: pm.length > 0 ? pm : undefined,
-    };
-  });
+/** Payments friends marked as done that I (the payer) still need to confirm */
+export type PendingConfirmation = {
+  id: string;
+  tripId: string;
+  expenseId: string;
+  memberId: string;
+  memberName: string;
+  amount: number;
+  currency: CurrencyCode;
+  expenseTitle: string;
+  markedAt: string;
+};
 
-  const expenses: Expense[] = (cloudExpenses || []).map((e: any) => ({
-    id: e.id,
-    title: e.title,
-    amount: Number(e.amount) || 0,
-    paidById: e.paid_by_id || '',
-    splits: (e.splits || []).map((s: any) => ({
-      memberId: s.user_id,
-      amount: Number(s.amount) || 0,
-      isPaid: Boolean(s.is_paid),
-      paidAt: s.paid_at || undefined,
-    })),
-    recurring: Boolean(e.recurring),
-    tag: e.tag || undefined,
-    receiptUri: e.receipt_url || undefined,
-    createdAt: e.created_at || new Date().toISOString(),
-  }));
-
-  return {
-    id: cloudTrip.id,
-    name: cloudTrip.name,
-    purpose: cloudTrip.purpose || undefined,
-    currency: (cloudTrip.currency as CurrencyCode) || DEFAULT_CURRENCY,
-    inviteCode: cloudTrip.invite_code || '',
-    members,
-    expenses,
-    paidTransfers: [],
-    potCashback: Number(cloudTrip.pot_cashback) || 0,
-    createdAt: cloudTrip.created_at || new Date().toISOString(),
-  };
+export function pendingConfirmationsFor(trip: Trip | undefined): PendingConfirmation[] {
+  if (!trip?.myMemberId) return [];
+  const out: PendingConfirmation[] = [];
+  for (const e of trip.expenses) {
+    if (e.paidById !== trip.myMemberId) continue;
+    for (const s of e.splits) {
+      if (s.status !== 'marked') continue;
+      out.push({
+        id: `${e.id}:${s.memberId}`,
+        tripId: trip.id,
+        expenseId: e.id,
+        memberId: s.memberId,
+        memberName: trip.members.find((m) => m.id === s.memberId)?.name ?? 'Someone',
+        amount: s.amount,
+        currency: e.currency,
+        expenseTitle: e.title,
+        markedAt: s.markedAt ?? e.createdAt,
+      });
+    }
+  }
+  return out;
 }
 
-const CURRENT_VERSION = 2;
+/** Total spent in the group currency */
+export function tripTotal(trip: Trip): number {
+  return roundMoney(trip.expenses.reduce((a, e) => a + e.amount * (e.fxRate || 1), 0), trip.currency);
+}
+
+// ------------------------------------------------------------- internals
+
+function me(): Me {
+  try {
+    const { useAuthStore } = require('./auth');
+    const a = useAuthStore.getState();
+    const methods: PaymentMethod[] = a.paymentMethods?.length ? a.paymentMethods : fromLegacyUpi(a.upiId);
+    return { userId: a.user?.id ?? null, name: (a.name || 'Me').trim(), avatar: a.avatar || undefined, paymentMethods: methods };
+  } catch {
+    return { userId: null, name: 'Me', paymentMethods: [] };
+  }
+}
+
+const enqueue = (op: Parameters<ReturnType<typeof useOutbox.getState>['enqueue']>[0], tripId?: string) =>
+  useOutbox.getState().enqueue(op, tripId);
+
+function kick() {
+  // fire-and-forget sync after a local change
+  setTimeout(() => {
+    useTripStore.getState().sync().catch(() => {});
+  }, 50);
+}
+
+function normalizeSplits(
+  splits: { memberId: string; amount: number }[],
+  paidById: string,
+  currency: CurrencyCode,
+  previous?: ExpenseSplit[],
+): ExpenseSplit[] {
+  return splits
+    .filter((s) => s.amount > 0 || s.memberId === paidById)
+    .map((s) => {
+      const amount = roundMoney(s.amount, currency);
+      const prev = previous?.find((p) => p.memberId === s.memberId);
+      const isPayer = s.memberId === paidById;
+      const keep = prev && prev.amount === amount && !isPayer;
+      const status: SplitStatus = isPayer ? 'paid' : keep ? prev!.status : 'unpaid';
+      return {
+        memberId: s.memberId,
+        amount,
+        status,
+        isPaid: status === 'paid',
+        paidAt: status === 'paid' ? prev?.paidAt ?? new Date().toISOString() : undefined,
+        markedAt: status === 'marked' ? prev?.markedAt : undefined,
+      };
+    });
+}
+
+function mapTrip(set: (fn: (s: TripStore) => Partial<TripStore>) => void, tripId: string, fn: (t: Trip) => Trip) {
+  set((s) => ({ trips: s.trips.map((t) => (t.id === tripId ? fn(t) : t)) }));
+}
+
+const CURRENT_VERSION = 3;
+
+// ------------------------------------------------------------------ store
 
 export const useTripStore = create<TripStore>()(
   persist(
     (set, get) => ({
-  version: CURRENT_VERSION,
-  trips: [],
-  
-  // Cloud sync state
-  loading: false,
-  syncing: false,
-  error: null,
+      version: CURRENT_VERSION,
+      trips: [],
+      loading: false,
+      syncing: false,
+      error: null,
+      lastSyncedAt: null,
 
-  addTrip: (name, purpose, currency, creatorName) => {
-    const you = creatorName?.trim();
-    let creatorPayMethods: PaymentMethod[] | undefined;
-    let creatorUpi: string | undefined;
-    try {
-      const { useAuthStore } = require('./auth');
-      const auth = useAuthStore.getState();
-      if (auth.paymentMethods && auth.paymentMethods.length > 0) {
-        creatorPayMethods = auth.paymentMethods;
-        creatorUpi = auth.paymentMethods.find((p: any) => p.rail === 'upi')?.handle || auth.upiId;
-      } else if (auth.upiId) {
-        creatorUpi = auth.upiId;
-        creatorPayMethods = fromLegacyUpi(auth.upiId);
-      }
-    } catch {
-      // ignore if store not available yet
-    }
+      sync: async () => {
+        const { userId } = me();
+        if (!R.remoteReady() || !userId) return;
+        if (get().syncing) return;
+        set({ syncing: true });
+        try {
+          const outbox = useOutbox.getState();
+          const rejected = await outbox.flush({
+            onCreatedTrip: (tripId, inviteCode) =>
+              mapTrip(set, tripId, (t) => ({ ...t, inviteCode })),
+          });
+          const server = await R.fetchMyTrips(userId);
+          const pending = new Set(useOutbox.getState().queue.map((q) => q.tripId).filter(Boolean) as string[]);
+          set((s) => {
+            const serverIds = new Set(server.map((t) => t.id));
+            const merged: Trip[] = server.map((st) => {
+              const local = s.trips.find((t) => t.id === st.id);
+              if (local && pending.has(st.id)) return local; // local edits not sent yet
+              // keep phone-only bits
+              if (local) {
+                return {
+                  ...st,
+                  potCashback: local.potCashback,
+                  expenses: st.expenses.map((e) => ({
+                    ...e,
+                    receiptUri: local.expenses.find((x) => x.id === e.id)?.receiptUri,
+                  })),
+                };
+              }
+              return st;
+            });
+            // groups created offline that the server hasn't seen yet
+            const localOnly = s.trips.filter((t) => !serverIds.has(t.id) && pending.has(t.id));
+            return {
+              trips: [...localOnly, ...merged],
+              error: rejected.length ? useOutbox.getState().lastError : null,
+              lastSyncedAt: new Date().toISOString(),
+            };
+          });
+        } catch (e: any) {
+          set({ error: e?.message ?? 'Sync failed' });
+        } finally {
+          set({ syncing: false });
+        }
+      },
 
-    const trip: Trip = {
-      id: uid('trip'),
-      name: name.trim(),
-      purpose: purpose?.trim() || undefined,
-      currency: currency ?? DEFAULT_CURRENCY,
-      inviteCode: makeInviteCode(),
-      members: you
-        ? [{
-            id: uid('m'),
-            name: you,
-            upiId: creatorUpi,
-            paymentMethods: creatorPayMethods,
-          }]
-        : [],
-      expenses: [],
-      paidTransfers: [],
-      potCashback: 0,
-      createdAt: new Date().toISOString(),
-    };
-    set({ trips: [trip, ...get().trips] });
-    
-    // Sync to cloud
-    if (isCloudEnabled()) {
-      const { useAuthStore } = require('./auth');
-      const user = useAuthStore.getState().user;
-      syncManager.syncTrip(trip, user?.id || 'guest').catch((error) => {
-        console.log('[Sync] group queued/synced:', error?.message);
-      });
-    }
-    
-    return trip;
-  },
+      syncTripFromCloud: async () => get().sync(),
 
-  addMember: (tripId, name, pay) => {
-    let paymentMethods: PaymentMethod[] | undefined;
-    let upiId: string | undefined;
-    if (typeof pay === 'string') {
-      upiId = pay.trim() || undefined;
-      paymentMethods = fromLegacyUpi(upiId);
-    } else if (pay?.handle?.trim()) {
-      const rail = pay.rail ?? 'other';
-      paymentMethods = [{ rail, handle: pay.handle.trim() }];
-      if (rail === 'upi') upiId = pay.handle.trim();
-    }
-    const memberId = uid('m');
-    const newMember: Member = {
-      id: memberId,
-      name: name.trim(),
-      upiId,
-      paymentMethods: paymentMethods?.length ? paymentMethods : undefined,
-    };
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId
-          ? t
-          : {
-              ...t,
-              members: [
-                ...t.members,
-                newMember,
-              ],
+      reset: () => {
+        useOutbox.getState().clear();
+        set({ trips: [], error: null, lastSyncedAt: null });
+      },
+
+      // ---------------------------------------------------------- groups
+
+      addTrip: (name, purpose, currency, creatorName) => {
+        const m = me();
+        const memberId = newId();
+        const displayName = (creatorName?.trim() || m.name || 'Me').slice(0, 60);
+        const trip: Trip = {
+          id: newId(),
+          name: name.trim().slice(0, 80),
+          purpose: purpose?.trim() || undefined,
+          currency: currency ?? DEFAULT_CURRENCY,
+          inviteCode: '',
+          members: [
+            {
+              id: memberId,
+              name: displayName,
+              avatar: m.avatar,
+              userId: m.userId,
+              role: 'owner',
+              paymentMethods: m.paymentMethods.length ? m.paymentMethods : undefined,
+              upiId: m.paymentMethods.find((p) => p.rail === 'upi')?.handle,
             },
-      ),
-    });
+          ],
+          expenses: [],
+          paidTransfers: [],
+          potCashback: 0,
+          createdAt: new Date().toISOString(),
+          myMemberId: memberId,
+          createdBy: m.userId ?? undefined,
+        };
+        set({ trips: [trip, ...get().trips] });
+        enqueue(
+          {
+            kind: 'createTrip',
+            args: {
+              id: trip.id, name: trip.name, purpose: trip.purpose, currency: trip.currency,
+              memberId, displayName, paymentMethods: m.paymentMethods,
+            },
+          },
+          trip.id,
+        );
+        kick();
+        return trip;
+      },
 
-    if (isCloudEnabled()) {
-      try {
-        const { addTripMember } = require('@/lib/api/members');
-        addTripMember({
+      updateTrip: (tripId, data) => {
+        mapTrip(set, tripId, (t) => ({
+          ...t,
+          name: data.name?.trim() || t.name,
+          purpose: data.purpose !== undefined ? data.purpose.trim() || undefined : t.purpose,
+          currency: data.currency ?? t.currency,
+        }));
+        enqueue(
+          {
+            kind: 'updateTrip',
+            args: [tripId, {
+              ...(data.name ? { name: data.name.trim() } : {}),
+              ...(data.purpose !== undefined ? { purpose: data.purpose.trim() || null } : {}),
+              ...(data.currency ? { currency: data.currency } : {}),
+            }],
+          },
           tripId,
-          name: name.trim(),
-          upiId,
+        );
+        kick();
+      },
+
+      removeTrip: (tripId) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        if (!trip) return;
+        const mine = trip.members.find((m) => m.id === trip.myMemberId);
+        set({ trips: get().trips.filter((t) => t.id !== tripId) });
+        enqueue({ kind: mine?.role === 'owner' ? 'deleteTrip' : 'leaveTrip', args: [tripId] }, tripId);
+        kick();
+      },
+
+      // --------------------------------------------------------- members
+
+      addMember: (tripId, name, pay) => {
+        const clean = name.trim().slice(0, 60);
+        if (!clean) return null;
+        let paymentMethods: PaymentMethod[] | undefined;
+        if (typeof pay === 'string') paymentMethods = fromLegacyUpi(pay);
+        else if (pay?.handle?.trim()) paymentMethods = [{ rail: pay.rail ?? 'other', handle: pay.handle.trim() }];
+
+        const member: Member = {
+          id: newId(),
+          name: clean,
+          userId: null,
           role: 'member',
           paymentMethods: paymentMethods?.length ? paymentMethods : undefined,
-        }).catch((err: any) => console.log('[Sync] addMember note:', err?.message));
-      } catch {
-        // ignore
-      }
-    }
-  },
+          upiId: paymentMethods?.find((p) => p.rail === 'upi')?.handle,
+        };
+        mapTrip(set, tripId, (t) => ({ ...t, members: [...t.members, member] }));
+        enqueue({ kind: 'upsertMember', args: { id: member.id, tripId, name: clean, paymentMethods } }, tripId);
+        kick();
+        return member;
+      },
 
-  updateMember: (tripId, memberId, data) => {
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId
-          ? t
-          : {
-              ...t,
-              members: t.members.map((m) => {
-                if (m.id !== memberId) return m;
-                const next: Member = {
+      updateMember: (tripId, memberId, data) => {
+        let methods = data.paymentMethods;
+        if (methods === undefined && data.upiId !== undefined) methods = fromLegacyUpi(data.upiId);
+        mapTrip(set, tripId, (t) => ({
+          ...t,
+          members: t.members.map((m) =>
+            m.id !== memberId
+              ? m
+              : {
                   ...m,
                   name: data.name?.trim() || m.name,
                   avatar: data.avatar !== undefined ? data.avatar : m.avatar,
-                };
-                if (data.paymentMethods !== undefined) {
-                  next.paymentMethods = data.paymentMethods;
-                  const upi = data.paymentMethods.find((p) => p.rail === 'upi');
-                  next.upiId = upi?.handle;
-                } else if (data.upiId !== undefined) {
-                  next.upiId = data.upiId.trim() || undefined;
-                  next.paymentMethods = fromLegacyUpi(next.upiId);
-                }
-                return next;
-              }),
-            },
-      ),
-    });
-  },
-
-  removeMember: (tripId, memberId) => {
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId
-          ? t
-          : {
-              ...t,
-              members: t.members.filter((m) => m.id !== memberId),
-              expenses: t.expenses.map((e) => ({
-                ...e,
-                splitAmongIds: e.splitAmongIds?.filter((id) => id !== memberId),
-              })),
-            },
-      ),
-    });
-
-    if (isCloudEnabled()) {
-      try {
-        const { removeTripMember } = require('@/lib/api/members');
-        removeTripMember(tripId, memberId).catch((err: any) => console.log('[Sync] removeMember note:', err?.message));
-      } catch {
-        // ignore
-      }
-    }
-  },
-
-  addExpense: (tripId, data) => {
-    const expense: Expense = {
-      id: uid('exp'),
-      title: data.title,
-      amount: data.amount,
-      paidById: data.paidById,
-      splits: data.splits,
-      recurring: data.recurring,
-      tag: data.tag?.trim() || undefined,
-      receiptUri: data.receiptUri,
-      createdAt: new Date().toISOString(),
-    };
-    
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId
-          ? t
-          : {
-              ...t,
-              expenses: [expense, ...t.expenses],
-            },
-      ),
-    });
-    
-    // Sync to cloud if logged in
-    if (isCloudEnabled()) {
-      const { useAuthStore } = require('./auth');
-      const user = useAuthStore.getState().user;
-      if (user) {
-        const expenseData = {
-          tripId,
-          title: data.title,
-          amount: data.amount,
-          paidById: data.paidById,
-          tag: data.tag,
-          recurring: data.recurring,
-          splits: data.splits.map(s => ({
-            userId: s.memberId,
-            amount: s.amount,
-            isPaid: s.isPaid,
-          })),
-        };
-        
-        syncManager.syncExpense(expenseData).catch((error) => {
-          console.error('Failed to sync expense:', error);
-        });
-      }
-    }
-  },
-
-  updateExpense: (tripId, expenseId, data) => {
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId
-          ? t
-          : {
-              ...t,
-              expenses: t.expenses.map((e) =>
-                e.id === expenseId ? { ...e, ...data } : e,
-              ),
-            },
-      ),
-    });
-  },
-
-  removeExpense: (tripId, expenseId) => {
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId
-          ? t
-          : { ...t, expenses: t.expenses.filter((e) => e.id !== expenseId) },
-      ),
-    });
-
-    if (isCloudEnabled()) {
-      try {
-        const { deleteExpense } = require('@/lib/api/expenses');
-        deleteExpense(expenseId).catch((err: any) => console.log('[Sync] deleteExpense note:', err?.message));
-      } catch {
-        // ignore
-      }
-    }
-  },
-
-  removeTrip: (tripId) => {
-    set({ trips: get().trips.filter((t) => t.id !== tripId) });
-  },
-
-  toggleExpenseSplit: (tripId, expenseId, memberId) => {
-    let nextPaid = false;
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId
-          ? t
-          : {
-              ...t,
-              expenses: t.expenses.map((e) =>
-                e.id !== expenseId
-                  ? e
-                  : {
-                      ...e,
-                      splits: e.splits.map((s) => {
-                        if (s.memberId !== memberId) return s;
-                        nextPaid = !s.isPaid;
-                        return {
-                          ...s,
-                          isPaid: nextPaid,
-                          paidAt: nextPaid ? new Date().toISOString() : undefined,
-                        };
-                      }),
-                    },
-              ),
-            },
-      ),
-    });
-
-    if (isCloudEnabled()) {
-      try {
-        const { toggleSplitPayment } = require('@/lib/api/expenses');
-        toggleSplitPayment(expenseId, nextPaid).catch((err: any) => console.log('[Sync] toggleSplit note:', err?.message));
-      } catch {
-        // ignore
-      }
-    }
-  },
-
-  joinByInviteCode: (code, yourName) => {
-    const normalized = code.trim().toUpperCase();
-    const existing = get().trips.find((t) => t.inviteCode === normalized);
-    
-    let joinName = yourName?.trim();
-    let joinPay: PaymentMethod | undefined;
-    try {
-      const { useAuthStore } = require('./auth');
-      const auth = useAuthStore.getState();
-      if (!joinName) joinName = auth.name || 'Friend';
-      if (auth.paymentMethods && auth.paymentMethods.length > 0) {
-        joinPay = auth.paymentMethods[0];
-      } else if (auth.upiId) {
-        joinPay = { rail: 'upi', handle: auth.upiId };
-      }
-    } catch {
-      // ignore
-    }
-
-    if (existing) {
-      if (joinName && !existing.members.some((m) => m.name.toLowerCase() === joinName?.toLowerCase())) {
-        get().addMember(existing.id, joinName, joinPay);
-      }
-      return existing;
-    }
-
-    // Trigger cloud lookup in background if cloud is enabled
-    if (isCloudEnabled()) {
-      get().joinByInviteCodeAsync(normalized, yourName).catch(() => {});
-    }
-
-    // Demo: create a local shadow group when code isn’t on this device
-    const trip: Trip = {
-      id: uid('trip'),
-      name: `Joined · ${normalized}`,
-      purpose: 'Invite',
-      currency: DEFAULT_CURRENCY,
-      inviteCode: normalized,
-      members: joinName
-        ? [{
-            id: uid('m'),
-            name: joinName,
-            upiId: joinPay?.rail === 'upi' ? joinPay.handle : undefined,
-            paymentMethods: joinPay ? [joinPay] : undefined,
-          }]
-        : [],
-      expenses: [],
-      paidTransfers: [],
-      potCashback: 0,
-      createdAt: new Date().toISOString(),
-    };
-    set({ trips: [trip, ...get().trips] });
-    return trip;
-  },
-
-  joinByInviteCodeAsync: async (code, yourName) => {
-    const normalized = code.trim().toUpperCase();
-    const existing = get().trips.find((t) => t.inviteCode === normalized);
-
-    let joinName = yourName?.trim();
-    let joinPay: PaymentMethod | undefined;
-    let userId: string | undefined;
-
-    try {
-      const { useAuthStore } = require('./auth');
-      const auth = useAuthStore.getState();
-      userId = auth.user?.id;
-      if (!joinName) joinName = auth.name || 'Friend';
-      if (auth.paymentMethods && auth.paymentMethods.length > 0) {
-        joinPay = auth.paymentMethods[0];
-      } else if (auth.upiId) {
-        joinPay = { rail: 'upi', handle: auth.upiId };
-      }
-    } catch {
-      // ignore
-    }
-
-    // 1. If trip exists locally on this device
-    if (existing) {
-      if (joinName && !existing.members.some((m) => m.name.toLowerCase() === joinName?.toLowerCase())) {
-        get().addMember(existing.id, joinName, joinPay);
-      }
-      if (isCloudEnabled() && userId) {
-        try {
-          const { joinTripByCode } = require('@/lib/api/trips');
-          joinTripByCode(normalized, userId).catch(() => {});
-        } catch {
-          // ignore
-        }
-      }
-      return get().trips.find((t) => t.id === existing.id) || existing;
-    }
-
-    // 2. Query cloud if configured
-    if (isCloudEnabled()) {
-      try {
-        const { joinTripByCode } = require('@/lib/api/trips');
-        const { getTripMembers } = require('@/lib/api/members');
-        const { getTripExpenses } = require('@/lib/api/expenses');
-
-        const { trip: cloudTrip, error } = await joinTripByCode(normalized, userId);
-        if (cloudTrip && !error) {
-          const [{ members: cloudMembers }, { expenses: cloudExpenses }] = await Promise.all([
-            getTripMembers(cloudTrip.id).catch(() => ({ members: [] })),
-            getTripExpenses(cloudTrip.id).catch(() => ({ expenses: [] })),
-          ]);
-
-          const syncedTrip = mapCloudTripToLocal(cloudTrip, cloudMembers || [], cloudExpenses || []);
-
-          if (joinName && !syncedTrip.members.some((m) => m.name.toLowerCase() === joinName?.toLowerCase())) {
-            syncedTrip.members.push({
-              id: userId || uid('m'),
-              name: joinName,
-              upiId: joinPay?.rail === 'upi' ? joinPay.handle : undefined,
-              paymentMethods: joinPay ? [joinPay] : undefined,
-            });
-          }
-
-          set({ trips: [syncedTrip, ...get().trips.filter((t) => t.id !== syncedTrip.id)] });
-          return syncedTrip;
-        }
-      } catch (cloudErr) {
-        console.log('[TripStore] Cloud join lookup note:', cloudErr);
-      }
-    }
-
-    // 3. Fallback: local shadow group
-    return get().joinByInviteCode(normalized, yourName);
-  },
-
-  syncTripFromCloud: async (tripId: string) => {
-    if (!isCloudEnabled()) return;
-    try {
-      const { getTrip } = require('@/lib/api/trips');
-      const { getTripMembers } = require('@/lib/api/members');
-      const { getTripExpenses } = require('@/lib/api/expenses');
-
-      const { trip: cloudTrip, error } = await getTrip(tripId);
-      if (error || !cloudTrip) return;
-
-      const [{ members: cloudMembers }, { expenses: cloudExpenses }] = await Promise.all([
-        getTripMembers(tripId).catch(() => ({ members: [] })),
-        getTripExpenses(tripId).catch(() => ({ expenses: [] })),
-      ]);
-
-      const updated = mapCloudTripToLocal(cloudTrip, cloudMembers || [], cloudExpenses || []);
-
-      set((state) => {
-        const existing = state.trips.find((t) => t.id === tripId);
-        if (!existing) return state;
-
-        const mergedMembers = [...updated.members];
-        for (const m of existing.members) {
-          if (!mergedMembers.some((cm) => cm.id === m.id || cm.name === m.name)) {
-            mergedMembers.push(m);
-          }
-        }
-
-        return {
-          trips: state.trips.map((t) =>
-            t.id !== tripId
-              ? t
-              : {
-                  ...updated,
-                  members: mergedMembers,
-                  paidTransfers: existing.paidTransfers,
-                  potCashback: updated.potCashback || existing.potCashback,
-                }
+                  phone: data.phone !== undefined ? data.phone : m.phone,
+                  paymentMethods: methods !== undefined ? methods : m.paymentMethods,
+                  upiId: methods !== undefined ? methods.find((p) => p.rail === 'upi')?.handle : m.upiId,
+                },
           ),
-        };
-      });
-    } catch (err) {
-      console.log('[TripStore] syncTripFromCloud note:', err);
-    }
-  },
-
-  addCashback: (tripId, amount) => {
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId ? t : { ...t, potCashback: Math.round((t.potCashback + amount) * 100) / 100 },
-      ),
-    });
-  },
-
-  markTransferPaid: (tripId, data) => {
-    set({
-      trips: get().trips.map((t) => {
-        if (t.id !== tripId) return t;
-        const key = transferKey(data.fromId, data.toId, data.amount);
-        const already = t.paidTransfers.some(
-          (p) => transferKey(p.fromId, p.toId, p.amount) === key,
+        }));
+        enqueue(
+          {
+            kind: 'updateMember',
+            args: [memberId, {
+              ...(data.name?.trim() ? { name: data.name.trim() } : {}),
+              ...(methods !== undefined ? { paymentMethods: methods } : {}),
+              ...(data.phone !== undefined ? { phone: data.phone || null } : {}),
+            }],
+          },
+          tripId,
         );
-        if (already) return t;
-        return {
-          ...t,
-          paidTransfers: [
-            ...t.paidTransfers,
-            {
-              id: uid('paid'),
-              fromId: data.fromId,
-              toId: data.toId,
-              amount: data.amount,
-              paidAt: new Date().toISOString(),
-            },
-          ],
+        kick();
+      },
+
+      removeMember: (tripId, memberId) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        if (!trip) return false;
+        const m = trip.members.find((x) => x.id === memberId);
+        if (!m || m.userId) return false; // people on the app leave themselves
+        const used =
+          trip.expenses.some((e) => e.paidById === memberId || e.splits.some((s) => s.memberId === memberId)) ||
+          trip.paidTransfers.some((p) => p.fromId === memberId || p.toId === memberId);
+        if (used) return false;
+        mapTrip(set, tripId, (t) => ({ ...t, members: t.members.filter((x) => x.id !== memberId) }));
+        enqueue({ kind: 'deleteMember', args: [memberId] }, tripId);
+        kick();
+        return true;
+      },
+
+      // -------------------------------------------------------- expenses
+
+      addExpense: (tripId, data) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        if (!trip) return null;
+        const currency = data.currency ?? trip.currency;
+        const amount = roundMoney(data.amount, currency);
+        const splits = normalizeSplits(data.splits, data.paidById, currency);
+        if (!splits.length || amount <= 0) return null;
+        const expense: Expense = {
+          id: newId(),
+          title: data.title.trim().slice(0, 80),
+          amount,
+          currency,
+          fxRate: currency === trip.currency ? 1 : data.fxRate ?? 1,
+          paidById: data.paidById,
+          splits,
+          createdAt: data.spentAt ?? new Date().toISOString(),
+          createdBy: me().userId ?? undefined,
+          tag: data.tag?.trim() || undefined,
+          note: data.note?.trim() || undefined,
+          receiptUri: data.receiptUri,
         };
-      }),
-    });
-  },
+        mapTrip(set, tripId, (t) => ({ ...t, expenses: [expense, ...t.expenses] }));
+        enqueue({ kind: 'upsertExpense', args: [tripId, expense] }, tripId);
+        kick();
+        return expense;
+      },
 
-  unmarkTransferPaid: (tripId, paidId) => {
-    set({
-      trips: get().trips.map((t) =>
-        t.id !== tripId
-          ? t
-          : { ...t, paidTransfers: t.paidTransfers.filter((p) => p.id !== paidId) },
-      ),
-    });
-  },
+      updateExpense: (tripId, expenseId, data) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        const old = trip?.expenses.find((e) => e.id === expenseId);
+        if (!trip || !old) return;
+        const currency = data.currency ?? old.currency;
+        const paidById = data.paidById ?? old.paidById;
+        const next: Expense = {
+          ...old,
+          title: data.title?.trim() || old.title,
+          amount: data.amount !== undefined ? roundMoney(data.amount, currency) : old.amount,
+          currency,
+          fxRate: currency === trip.currency ? 1 : data.fxRate ?? old.fxRate,
+          paidById,
+          tag: data.tag !== undefined ? data.tag.trim() || undefined : old.tag,
+          note: data.note !== undefined ? data.note.trim() || undefined : old.note,
+          receiptUri: data.receiptUri !== undefined ? data.receiptUri : old.receiptUri,
+          createdAt: data.spentAt ?? old.createdAt,
+          splits: data.splits ? normalizeSplits(data.splits, paidById, currency, old.splits) : old.splits,
+        };
+        mapTrip(set, tripId, (t) => ({ ...t, expenses: t.expenses.map((e) => (e.id === expenseId ? next : e)) }));
+        enqueue({ kind: 'upsertExpense', args: [tripId, next] }, tripId);
+        kick();
+      },
 
-  getTripTotal: (tripId) => {
-    const trip = get().trips.find((t) => t.id === tripId);
-    if (!trip) return 0;
-    return trip.expenses.reduce((sum, e) => sum + e.amount, 0);
-  },
-}),
+      removeExpense: (tripId, expenseId) => {
+        mapTrip(set, tripId, (t) => ({ ...t, expenses: t.expenses.filter((e) => e.id !== expenseId) }));
+        enqueue({ kind: 'deleteExpense', args: [expenseId] }, tripId);
+        kick();
+      },
+
+      setSplitStatus: (tripId, expenseId, memberId, status) => {
+        mapTrip(set, tripId, (t) => ({
+          ...t,
+          expenses: t.expenses.map((e) =>
+            e.id !== expenseId
+              ? e
+              : {
+                  ...e,
+                  splits: e.splits.map((s) =>
+                    s.memberId !== memberId
+                      ? s
+                      : {
+                          ...s,
+                          status,
+                          isPaid: status === 'paid',
+                          paidAt: status === 'paid' ? new Date().toISOString() : undefined,
+                          markedAt: status === 'marked' ? new Date().toISOString() : s.markedAt,
+                        },
+                  ),
+                },
+          ),
+        }));
+        enqueue({ kind: 'setSplitStatus', args: [expenseId, memberId, status] }, tripId);
+        kick();
+      },
+
+      toggleExpenseSplit: (tripId, expenseId, memberId) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        const e = trip?.expenses.find((x) => x.id === expenseId);
+        const s = e?.splits.find((x) => x.memberId === memberId);
+        if (!trip || !e || !s || memberId === e.paidById) return null;
+        const myId = trip.myMemberId;
+        const payer = trip.members.find((m) => m.id === e.paidById);
+        const iAmPayer = myId === e.paidById;
+        const iAmDebtor = myId === memberId;
+        const payerOffApp = !payer?.userId;
+
+        let next: SplitStatus | null = null;
+        if (iAmPayer || payerOffApp) {
+          next = s.status === 'paid' ? 'unpaid' : 'paid';
+        } else if (iAmDebtor) {
+          next = s.status === 'unpaid' ? 'marked' : s.status === 'marked' ? 'unpaid' : null;
+        }
+        if (next) get().setSplitStatus(tripId, expenseId, memberId, next);
+        return next;
+      },
+
+      // ---------------------------------------------------------- invites
+
+      joinByInviteCodeAsync: async (code, yourName, claimMemberId) => {
+        const m = me();
+        const name = (yourName?.trim() || m.name || 'Friend').slice(0, 60);
+        const tripId = await R.joinTrip(code.trim().toUpperCase(), claimMemberId ?? null, name, m.paymentMethods);
+        await get().sync();
+        return get().trips.find((t) => t.id === tripId) ?? null;
+      },
+
+      joinByInviteCode: () => null,
+
+      // ------------------------------------------------------- settle-ups
+
+      markTransferPaid: (tripId, data) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        if (!trip) return;
+        const t: PaidTransfer = {
+          id: newId(),
+          fromId: data.fromId,
+          toId: data.toId,
+          amount: roundMoney(data.amount, trip.currency),
+          paidAt: new Date().toISOString(),
+        };
+        mapTrip(set, tripId, (x) => ({ ...x, paidTransfers: [...x.paidTransfers, t] }));
+        enqueue({ kind: 'addSettlement', args: [tripId, t] }, tripId);
+        kick();
+      },
+
+      unmarkTransferPaid: (tripId, paidId) => {
+        mapTrip(set, tripId, (x) => ({ ...x, paidTransfers: x.paidTransfers.filter((p) => p.id !== paidId) }));
+        enqueue({ kind: 'deleteSettlement', args: [paidId] }, tripId);
+        kick();
+      },
+
+      getTripTotal: (tripId) => {
+        const t = get().trips.find((x) => x.id === tripId);
+        return t ? tripTotal(t) : 0;
+      },
+
+      addCashback: (tripId, amount) => {
+        mapTrip(set, tripId, (t) => ({ ...t, potCashback: Math.round((t.potCashback + amount) * 100) / 100 }));
+      },
+    }),
     {
       name: 'fairpay-trips',
       version: CURRENT_VERSION,
       storage: createJSONStorage(() => AsyncStorage),
-      migrate: (persistedState: any, version: number) => {
-        // Migrate from v1 to v2: Convert splitAmongIds to splits array
-        if (version < 2) {
-          const state = persistedState as TripStore;
-          state.trips = state.trips.map((t) => ({
-            ...t,
-            expenses: t.expenses.map((e: any) => {
-              // Already has splits? Keep it
-              if (e.splits && Array.isArray(e.splits)) return e;
-              
-              // Convert old format to new
-              const splits: ExpenseSplit[] = [];
-              const splitIds = e.splitAmongIds || [];
-              
-              if (e.customSplitAmounts) {
-                // Custom splits
-                splitIds.forEach((id: string) => {
-                  splits.push({
-                    memberId: id,
-                    amount: e.customSplitAmounts[id] || 0,
-                    isPaid: id === e.paidById, // Payer auto-paid
-                    paidAt: id === e.paidById ? e.createdAt : undefined,
-                  });
-                });
-              } else {
-                // Equal splits
-                const share = e.amount / (splitIds.length || 1);
-                splitIds.forEach((id: string) => {
-                  splits.push({
-                    memberId: id,
-                    amount: share,
-                    isPaid: id === e.paidById,
-                    paidAt: id === e.paidById ? e.createdAt : undefined,
-                  });
-                });
-              }
-              
-              return {
-                ...e,
-                splits,
-                // Keep old fields for compatibility
-                splitAmongIds: e.splitAmongIds,
-                customSplitAmounts: e.customSplitAmounts,
-                status: e.status,
-              };
-            }),
-          }));
-        }
-        return persistedState as TripStore;
-      },
-      merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<TripStore>;
-        const trips = (p.trips ?? current.trips).map((t) => ({
-          ...t,
-          currency: t.currency ?? DEFAULT_CURRENCY,
-          inviteCode: t.inviteCode || makeInviteCode(),
-          members: (t.members ?? []).map((m) => ({
-            ...m,
-            paymentMethods:
-              m.paymentMethods?.length ? m.paymentMethods : fromLegacyUpi(m.upiId),
-          })),
-        }));
-        return { ...current, version: CURRENT_VERSION, ...p, trips };
+      partialize: (s) => ({ version: s.version, trips: s.trips, lastSyncedAt: s.lastSyncedAt }),
+      // v1/v2 groups lived only on one phone with non-shareable ids.
+      // They can't be synced, so start clean; real groups load from the server.
+      migrate: (persisted: any, fromVersion) => {
+        if (fromVersion < 3) return { version: CURRENT_VERSION, trips: [], lastSyncedAt: null };
+        return persisted;
       },
     },
   ),

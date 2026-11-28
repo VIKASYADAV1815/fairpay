@@ -1,98 +1,78 @@
 /**
- * Settled Up / Handshake Illustration
- * Used for "All settled!" success state
+ * "All settled" success badge — lime disc with a check, ring pulse and confetti.
+ * Replaces the old handshake drawing.
  */
+import React, { useEffect } from 'react';
+import { View, StyleSheet } from 'react-native';
+import Svg, { Defs, LinearGradient, Stop, Circle, Path, Rect } from 'react-native-svg';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
+import { Pop, Twinkle } from './motion';
 
-import React from 'react';
-import Svg, { Defs, LinearGradient, Stop, Path, Circle, G } from 'react-native-svg';
+type Props = { width?: number; height?: number; animated?: boolean };
 
-interface SettledUpProps {
-  width?: number;
-  height?: number;
+function Ring({ size }: { size: number }) {
+  const reduce = useReducedMotion();
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (reduce) return;
+    t.value = withDelay(500, withRepeat(withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }), -1, false));
+  }, [reduce, t]);
+  const a = useAnimatedStyle(() => ({ opacity: reduce ? 0 : 0.5 * (1 - t.value), transform: [{ scale: 1 + t.value * 0.45 }] }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        { position: 'absolute', width: size, height: size, borderRadius: size / 2, borderWidth: 2, borderColor: '#B2FF24' },
+        a,
+      ]}
+    />
+  );
 }
 
-export const SettledUp: React.FC<SettledUpProps> = ({ 
-  width = 160, 
-  height = 160 
-}) => {
+const CONFETTI = [
+  { x: 14, y: 22, c: '#B2FF24', r: 20 },
+  { x: 96, y: 18, c: '#38BDF8', r: -25 },
+  { x: 104, y: 70, c: '#FBBF24', r: 35 },
+  { x: 10, y: 78, c: '#A855F7', r: -15 },
+  { x: 58, y: 6, c: '#FF6B8B', r: 10 },
+];
+
+export const SettledUp: React.FC<Props> = ({ width = 120, height = 120, animated = true }) => {
+  const s = width / 120;
+  const Badge: any = animated ? Pop : View;
+  const Dot: any = animated ? Twinkle : View;
   return (
-    <Svg width={width} height={height} viewBox="0 0 160 160" fill="none">
-      <Defs>
-        {/* Skin tone gradient */}
-        <LinearGradient id="skin1" x1="0%" y1="0%" x2="100%" y2="100%">
-          <Stop offset="0%" stopColor="#FFE0BD" stopOpacity="1" />
-          <Stop offset="100%" stopColor="#FFCC9E" stopOpacity="1" />
-        </LinearGradient>
-        
-        <LinearGradient id="skin2" x1="0%" y1="0%" x2="100%" y2="100%">
-          <Stop offset="0%" stopColor="#F4C2A6" stopOpacity="1" />
-          <Stop offset="100%" stopColor="#E6B099" stopOpacity="1" />
-        </LinearGradient>
-        
-        {/* Gold coin gradient */}
-        <LinearGradient id="coinGold" x1="0%" y1="0%" x2="100%" y2="100%">
-          <Stop offset="0%" stopColor="#FFD700" stopOpacity="1" />
-          <Stop offset="100%" stopColor="#FFC700" stopOpacity="1" />
-        </LinearGradient>
-      </Defs>
-      
-      <G transform="translate(20, 40)">
-        {/* Left hand */}
-        <Path
-          d="M 10 60 L 15 45 L 20 40 L 30 40 L 40 45 L 50 55"
-          fill="url(#skin1)"
-          stroke="#D4A574"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
-        <Path
-          d="M 15 45 L 20 45 L 25 40 L 30 42"
-          fill="url(#skin1)"
-          stroke="#D4A574"
-          strokeWidth="1.5"
-        />
-        
-        {/* Right hand */}
-        <Path
-          d="M 110 60 L 105 45 L 100 40 L 90 40 L 80 45 L 70 55"
-          fill="url(#skin2)"
-          stroke="#C89A70"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
-        <Path
-          d="M 105 45 L 100 45 L 95 40 L 90 42"
-          fill="url(#skin2)"
-          stroke="#C89A70"
-          strokeWidth="1.5"
-        />
-        
-        {/* Handshake middle */}
-        <Path
-          d="M 50 55 L 55 50 L 65 50 L 70 55"
-          fill="url(#skin1)"
-          stroke="#D4A574"
-          strokeWidth="2"
-        />
-        
-        {/* Coin above handshake */}
-        <G transform="translate(35, 10)">
-          <Circle cx="25" cy="15" r="15" fill="url(#coinGold)" />
-          <Circle cx="25" cy="15" r="12" fill="none" stroke="#FFB700" strokeWidth="1.5" />
-          
-          {/* Rupee symbol */}
-          <Path
-            d="M 20 10 L 20 12 L 18 12 L 18 13 L 20 13 Q 22 13, 23 15 Q 24 17, 23 19 L 18 19 L 18 20 L 20 20 L 24 24 L 26 24 L 22 20 Q 25 20, 26 17 Q 27 14, 25 12 L 28 12 L 28 11 L 20 11 L 20 10 Z"
-            fill="#B8860B"
-          />
-        </G>
-        
-        {/* Sparkles */}
-        <Circle cx="20" cy="25" r="2" fill="#FFD700" opacity="0.8" />
-        <Circle cx="100" cy="30" r="2" fill="#FFD700" opacity="0.8" />
-        <Path d="M 60 5 L 62 7 L 60 9 L 58 7 Z" fill="#FFE87C" />
-        <Path d="M 45 70 L 47 72 L 45 74 L 43 72 Z" fill="#FFE87C" />
-      </G>
-    </Svg>
+    <View style={{ width, height, alignItems: 'center', justifyContent: 'center' }}>
+      {animated ? <Ring size={72 * s} /> : null}
+      <Badge style={StyleSheet.absoluteFill}>
+        <Svg width={width} height={height} viewBox="0 0 120 120">
+          <Defs>
+            <LinearGradient id="su-disc" x1="0" y1="0" x2="1" y2="1">
+              <Stop offset="0" stopColor="#E4FF8A" />
+              <Stop offset="1" stopColor="#B2FF24" />
+            </LinearGradient>
+          </Defs>
+          <Circle cx={60} cy={62} r={34} fill="#000" fillOpacity={0.1} />
+          <Circle cx={60} cy={60} r={34} fill="url(#su-disc)" />
+          <Circle cx={60} cy={60} r={34} fill="none" stroke="#fff" strokeOpacity={0.35} strokeWidth={1.5} />
+          <Path d="M45 60.5 L56 71 L76 49" stroke="#0A0A0A" strokeWidth={6.5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        </Svg>
+      </Badge>
+      {CONFETTI.map((p, i) => (
+        <Dot key={i} {...(animated ? { delay: i * 220 } : {})} style={{ position: 'absolute', left: p.x * s, top: p.y * s }}>
+          <Svg width={8 * s} height={8 * s} viewBox="0 0 8 8">
+            <Rect width={8} height={4} rx={1.5} fill={p.c} transform={`rotate(${p.r} 4 2)`} y={2} />
+          </Svg>
+        </Dot>
+      ))}
+    </View>
   );
 };

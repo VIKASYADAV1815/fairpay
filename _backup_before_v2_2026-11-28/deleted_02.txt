@@ -1,0 +1,10 @@
+src/components/PaymentCheckoutModal.tsx
+src/lib/api.ts
+src/lib/api/expenses.ts
+src/lib/api/members.ts
+src/lib/api/trips.ts
+src/lib/billing.ts
+src/lib/offline-queue.ts
+src/lib/storage.ts
+src/lib/sync-manager.ts
+src/store/notifications.ts

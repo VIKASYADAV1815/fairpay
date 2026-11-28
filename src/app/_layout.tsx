@@ -3,16 +3,14 @@ import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Linking from 'expo-linking';
 import { useColors, useThemeStore } from '@/store/theme';
-import { useTripStore } from '@/store/trips';
 import { useAuthStore } from '@/store/auth';
 import { parseInvitePayload } from '@/lib/invite';
 import { AuthGuard } from '@/components/AuthGuard';
 import { supabase } from '@/lib/supabase';
+import { startSessionSync } from '@/lib/session';
+import { listenForNotificationTaps } from '@/lib/push';
 
 function useInviteDeepLink() {
-  const joinByInviteCodeAsync = useTripStore((s) => s.joinByInviteCodeAsync);
-  const name = useAuthStore((s) => s.name);
-
   useEffect(() => {
     const handle = async (url: string | null) => {
       if (!url) return;
@@ -50,21 +48,8 @@ function useInviteDeepLink() {
         }
       }
 
-      // Handle invite links
-      const code = parseInvitePayload(url);
-      if (code) {
-        try {
-          const trip = await joinByInviteCodeAsync(code, name || undefined);
-          if (trip) {
-            router.push({ pathname: '/trip/[id]', params: { id: trip.id } });
-          }
-        } catch (e) {
-          console.warn('Failed to join by deep link:', e);
-        }
-        return;
-      }
-      
-      // Handle payment completion deep links
+      // Handle payment completion deep links (checked before invites:
+      // a payment URL must never be mistaken for an invite code)
       // Format: fairpay://payment-complete?tripId=xxx&expenseId=yyy&memberId=zzz
       if (url.includes('fairpay://payment-complete')) {
         try {
@@ -87,13 +72,22 @@ function useInviteDeepLink() {
         } catch (e) {
           console.warn('Failed to parse payment-complete URL:', e);
         }
+        return;
+      }
+
+      // Invite links → join screen ("which one is you?")
+      if (url.includes('join')) {
+        const code = parseInvitePayload(url);
+        if (code) {
+          router.push({ pathname: '/join', params: { code } });
+        }
       }
     };
 
     Linking.getInitialURL().then(handle);
     const sub = Linking.addEventListener('url', (e) => handle(e.url));
     return () => sub.remove();
-  }, [joinByInviteCodeAsync, name]);
+  }, []);
 }
 
 export default function RootLayout() {
@@ -101,6 +95,12 @@ export default function RootLayout() {
   const darkMode = useThemeStore((s) => s.darkMode);
   const { onboardingDone, isLoggedIn } = useAuthStore();
   useInviteDeepLink();
+
+  // Account (guest if needed) → sync → realtime → push
+  useEffect(() => {
+    startSessionSync();
+    return listenForNotificationTaps();
+  }, []);
 
   // Check if user needs to see social login screen
   useEffect(() => {

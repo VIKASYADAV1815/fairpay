@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { MemberAvatar } from '@/components/MemberAvatar';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import type { Expense, Member } from '@/store/trips';
 import { useColors, useThemeStore } from '@/store/theme';
@@ -245,25 +246,17 @@ export function ExpenseDetailSheet({
                   ]}
                 >
                   <View style={styles.splitLeft}>
-                    <View
-                      style={[
-                        styles.splitAvatar,
-                        {
-                          backgroundColor: split.isPaid
-                            ? (darkMode ? 'rgba(52, 199, 89, 0.25)' : '#DCFCE7')
-                            : (darkMode ? '#3A3A3C' : '#F2F2F7'),
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.splitAvatarText,
-                          { color: split.isPaid ? c.green : c.text },
-                        ]}
-                      >
-                        {member.name.slice(0, 1).toUpperCase()}
-                      </Text>
-                    </View>
+                    <MemberAvatar
+                      name={member.name}
+                      avatarUri={member.avatar}
+                      size={34}
+                      bgColor={
+                        split.isPaid
+                          ? (darkMode ? 'rgba(52, 199, 89, 0.25)' : '#DCFCE7')
+                          : undefined
+                      }
+                      textColor={split.isPaid ? c.green : undefined}
+                    />
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.splitName, { color: c.text }]}>
                         {member.name}

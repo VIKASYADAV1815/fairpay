@@ -6,6 +6,7 @@ import { useState, useRef } from 'react';
 import { MotiView } from 'moti';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { MemberAvatar } from '@/components/MemberAvatar';
 import { SoftCard } from '@/components/SoftCard';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { EmptyArt } from '@/components/EmptyArt';
@@ -40,7 +41,7 @@ export default function PeopleScreen() {
     );
   }
 
-  const balances = computeBalances(trip.members, trip.expenses);
+  const balances = computeBalances(trip.members, trip.expenses, trip.paidTransfers);
 
   const openEdit = (member: Member) => {
     setEditingMember(member);
@@ -98,11 +99,11 @@ export default function PeopleScreen() {
               >
                 <Pressable onPress={() => openEdit(member)}>
                   <SoftCard style={styles.row}>
-                    <View style={[styles.avatar, { backgroundColor: c.accent }]}>
-                      <Text style={[styles.avatarText, { color: c.accentInk }]}>
-                        {b.name.slice(0, 1).toUpperCase()}
-                      </Text>
-                    </View>
+                    <MemberAvatar
+                      name={b.name}
+                      avatarUri={member.avatar}
+                      size={40}
+                    />
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.name, { color: c.text }]}>{b.name}</Text>
                       <Text style={[styles.meta, { color: c.textSecondary }]}>

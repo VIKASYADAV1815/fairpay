@@ -10,13 +10,13 @@ import { useProStore } from '@/store/pro';
 import { useAuthStore } from '@/store/auth';
 import { useColors, useThemeStore } from '@/store/theme';
 import { reminderLabel, useRemindersStore, paymentReminderLabel } from '@/store/reminders';
-import { space, type } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const c = useColors();
   const isPro = useProStore((s) => s.isPro);
-  const { isLoggedIn, name, user, logout } = useAuthStore();
+  const { isLoggedIn, name, user, logout, deleteAccount } = useAuthStore();
   const darkMode = useThemeStore((s) => s.darkMode);
   const toggleDarkMode = useThemeStore((s) => s.toggleDarkMode);
   const remindersOn = useRemindersStore((s) => s.enabled);
@@ -43,7 +43,7 @@ export default function SettingsScreen() {
               ACCOUNT
             </Text>
             <Text style={[styles.bannerTitle, { color: darkMode ? c.text : c.accentInk }]}>
-              {user ? name : isLoggedIn ? name : 'Guest mode'}
+              {isLoggedIn ? name || 'Your account' : name ? `${name} · guest` : 'Guest account'}
             </Text>
             <Text
               style={[
@@ -51,12 +51,12 @@ export default function SettingsScreen() {
                 { color: darkMode ? c.textSecondary : c.accentInk },
               ]}
             >
-              {isLoggedIn || user
-                ? 'Signed in · Cloud sync & real-time updates active.'
-                : 'Sign in or create an account to sync across devices.'}
+              {isLoggedIn
+                ? `Signed in${user?.email ? ` as ${user.email}` : ''} · synced across devices.`
+                : 'Your groups are synced. Save your account with email so you never lose them if you change phones.'}
             </Text>
             <View style={styles.authRow}>
-              {user || isLoggedIn ? (
+              {isLoggedIn ? (
                 <Pressable
                   style={[
                     styles.authBtn,
@@ -118,7 +118,7 @@ export default function SettingsScreen() {
                     ]}
                     onPress={() => router.push('/signup')}
                   >
-                    <Text style={[styles.authBtnText, { color: '#0A0A0A' }]}>Sign up</Text>
+                    <Text style={[styles.authBtnText, { color: "#0A0A0A" }]}>Save account</Text>
                   </Pressable>
                 </>
               )}
@@ -259,6 +259,45 @@ export default function SettingsScreen() {
             </SoftCard>
           </Pressable>
         ))}
+
+        <Text style={[styles.sectionTitle, { color: c.danger, marginTop: space.xl, marginBottom: space.sm }]}>
+          Account Actions
+        </Text>
+
+        <Pressable
+          onPress={() => {
+            Alert.alert(
+              'Delete Account & Data?',
+              'This permanently deletes your account, profile and payment details. Expenses you shared stay visible to your friends under your name so their balances still add up. This cannot be undone.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete Forever',
+                  style: 'destructive',
+                  onPress: async () => {
+                    const ok = await deleteAccount();
+                    if (!ok) {
+                      Alert.alert('Could not delete', 'Check your internet connection and try again.');
+                      return;
+                    }
+                    Alert.alert('Account deleted', 'Your account and personal data have been removed.');
+                    router.replace('/');
+                  },
+                },
+              ]
+            );
+          }}
+        >
+          <SoftCard style={styles.row}>
+            <View style={[styles.iconWrap, { backgroundColor: darkMode ? 'rgba(255, 69, 58, 0.15)' : '#FEE2E2' }]}>
+              <Ionicons name="trash-outline" size={18} color={c.danger} />
+            </View>
+            <Text style={[styles.label, { color: c.danger }]}>Delete Account</Text>
+            <View style={styles.trailing}>
+              <Ionicons name="chevron-forward" size={16} color={c.textTertiary} />
+            </View>
+          </SoftCard>
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -267,9 +306,9 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: space.xl },
   banner: { marginBottom: space.xl },
-  bannerEyebrow: { ...type.caption2, fontWeight: '800', letterSpacing: 0.6 },
-  bannerTitle: { ...type.title3, marginTop: 6 },
-  bannerBody: { ...type.footnote, marginTop: 4, opacity: 0.85 },
+  bannerEyebrow: { fontSize: 11, fontWeight: '500', letterSpacing: 0.5 },
+  bannerTitle: { fontSize: 20, fontWeight: '300', letterSpacing: -0.3, marginTop: 6 },
+  bannerBody: { fontSize: 13, fontWeight: '300', lineHeight: 18, marginTop: 4, opacity: 0.85 },
   authRow: { flexDirection: 'row', gap: space.sm, marginTop: space.lg },
   authBtn: { flex: 1, borderRadius: 14, paddingVertical: 12, alignItems: 'center' },
   authBtnGhost: {
@@ -279,7 +318,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1.5,
   },
-  authBtnText: { ...type.subheadline },
+  authBtnText: { fontSize: 14, fontWeight: '500', letterSpacing: -0.1 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -293,18 +332,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: { ...type.subheadline, flex: 1 },
+  label: { fontSize: 15, fontWeight: '400', letterSpacing: -0.1, flex: 1 },
   trailing: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  value: { ...type.caption1, fontWeight: '600' },
+  value: { fontSize: 12.5, fontWeight: '400' },
   hourChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
   },
   sectionTitle: {
-    ...type.caption2,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    fontSize: 11.5,
+    fontWeight: '500',
+    letterSpacing: 0.5,
     marginLeft: 4,
   },
 });

@@ -40,7 +40,7 @@ export function EditMemberSheet({ sheetRef, trip, member }: Props) {
     updateMember(trip.id, member.id, {
       name: trimmed,
       paymentMethods: handleTrimmed
-        ? [{ rail: 'upi', handle: handleTrimmed }]
+        ? [{ rail: payMethod?.rail ?? 'upi', handle: handleTrimmed }]
         : [],
     });
     sheetRef.current?.dismiss();
@@ -73,7 +73,16 @@ export function EditMemberSheet({ sheetRef, trip, member }: Props) {
           text: 'Remove',
           style: 'destructive',
           onPress: () => {
-            removeMember(trip.id, member.id);
+            const ok = removeMember(trip.id, member.id);
+            if (!ok) {
+              Alert.alert(
+                'Cannot remove',
+                member.userId
+                  ? `${member.name} uses Fairpay — they can leave the group from their phone.`
+                  : `${member.name} is part of expenses or settle-ups. Delete those first.`,
+              );
+              return;
+            }
             sheetRef.current?.dismiss();
           },
         },

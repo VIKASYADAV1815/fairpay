@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/store/theme';
-import { space, type } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 
 export default function PrivacyScreen() {
   const insets = useSafeAreaInsets();
@@ -39,44 +39,44 @@ export default function PrivacyScreen() {
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: c.text }]}>1. Information We Collect</Text>
           <Text style={[styles.sectionBody, { color: c.textSecondary }]}>
-            • <Text style={{ color: c.text, fontWeight: '600' }}>Account Info:</Text> When you sign in via email or phone, we store your contact identifier to authenticate you and sync your groups across devices.{'\n'}
-            • <Text style={{ color: c.text, fontWeight: '600' }}>Payment Handles:</Text> We store your public payment handle (such as your UPI ID or PayPal username) solely so your group members can initiate 1-tap peer payments.{'\n'}
-            • <Text style={{ color: c.text, fontWeight: '600' }}>Group & Expense Data:</Text> Group titles, amounts, and expense names to calculate balances and simplified settlements.
+            • <Text style={{ color: c.text, fontWeight: '500' }}>Account Info:</Text> When you sign in via email or phone, we store your contact identifier to authenticate you and sync your groups across devices.{'\n'}
+            • <Text style={{ color: c.text, fontWeight: '500' }}>Payment Handles:</Text> We store your public payment handle (such as your UPI ID or PayPal username) solely so your group members can initiate 1-tap peer payments.{'\n'}
+            • <Text style={{ color: c.text, fontWeight: '500' }}>Group & Expense Data:</Text> Group titles, amounts, and expense names to calculate balances and simplified settlements.
           </Text>
         </View>
 
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: c.text }]}>2. We Never Access Banking Credentials</Text>
           <Text style={[styles.sectionBody, { color: c.textSecondary }]}>
-            Fairpay is <Text style={{ color: c.text, fontWeight: '600' }}>NOT a banking institution</Text> and does not process money directly. All settlements open your native banking apps (Google Pay, PhonePe, Paytm, or PayPal) via official deep links. We never see, ask for, or store your UPI PIN, banking passwords, or card numbers.
+            Fairpay is <Text style={{ color: c.text, fontWeight: '500' }}>NOT a banking institution</Text> and does not process money directly. All settlements open your native banking apps (Google Pay, PhonePe, Paytm, or PayPal) via official deep links. We never see, ask for, or store your UPI PIN, banking passwords, or card numbers.
           </Text>
         </View>
 
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: c.text }]}>3. Offline-First & Local Storage</Text>
+          <Text style={[styles.sectionTitle, { color: c.text }]}>3. Offline-First Design</Text>
           <Text style={[styles.sectionBody, { color: c.textSecondary }]}>
-            All your group expenses are stored locally on your device using encrypted async storage. If you choose not to create an account, your data never leaves your device.
+            Fairpay keeps a copy of your groups on your phone so it works offline, and syncs when you are back online. A guest account is created automatically so your groups are never lost.
           </Text>
         </View>
 
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: c.text }]}>4. Cloud Sync & Collaboration</Text>
           <Text style={[styles.sectionBody, { color: c.textSecondary }]}>
-            When you create an account, groups are securely synced via our encrypted Supabase backend. Only users who possess the 6-character group invite code or QR code can view or add expenses to that group.
+            Groups and expenses are stored on our Supabase backend so every member sees the same balances. Only members of a group (people who joined with its invite link or code) can view or add expenses. If you allow notifications, we store a push token to alert you about new expenses and payment updates. Receipt scan is optional: the photo is sent to an AI service only to read amounts and is not kept.
           </Text>
         </View>
 
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: c.text }]}>5. Data Deletion</Text>
           <Text style={[styles.sectionBody, { color: c.textSecondary }]}>
-            You can delete groups, expenses, or your profile data at any time directly from the app settings. Once deleted, your data is permanently removed.
+            You can delete your account in Settings at any time. Your profile and payment handles are erased; expenses you shared with others stay in their groups under a neutral name so their balances remain correct.
           </Text>
         </View>
 
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: c.text }]}>6. Contact Us</Text>
           <Text style={[styles.sectionBody, { color: c.textSecondary }]}>
-            If you have questions about our privacy practices, contact us at <Text style={{ color: c.accent, fontWeight: '600' }}>privacy@fairpay.local</Text>.
+            If you have questions about our privacy practices, contact us at <Text style={{ color: c.accent, fontWeight: '500' }}>privacy@fairpay.local</Text>.
           </Text>
         </View>
       </ScrollView>
@@ -96,7 +96,11 @@ const styles = StyleSheet.create({
     borderBottomColor: 'rgba(150,150,150,0.2)',
   },
   backButton: { padding: 4 },
-  headerTitle: { ...type.headline, fontSize: 17 },
+  headerTitle: {
+    fontSize: 16,
+    fontWeight: '500',
+    letterSpacing: -0.2,
+  },
   content: { padding: space.xl },
   badge: {
     alignSelf: 'flex-start',
@@ -105,10 +109,35 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     marginBottom: space.md,
   },
-  badgeText: { fontSize: 12, fontWeight: '700' },
-  title: { ...type.largeTitle, fontSize: 28, marginBottom: space.sm },
-  lead: { ...type.body, fontSize: 16, lineHeight: 24, marginBottom: space.xl },
+  badgeText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    letterSpacing: 0.1,
+  },
+  title: {
+    fontSize: 27,
+    fontWeight: '300',
+    letterSpacing: -0.6,
+    marginBottom: space.sm,
+  },
+  lead: {
+    fontSize: 13.5,
+    fontWeight: '300',
+    lineHeight: 20,
+    letterSpacing: -0.1,
+    marginBottom: space.xl,
+  },
   section: { marginBottom: space.xl },
-  sectionTitle: { ...type.headline, fontSize: 18, marginBottom: space.sm },
-  sectionBody: { ...type.body, fontSize: 15, lineHeight: 22 },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '500',
+    letterSpacing: -0.2,
+    marginBottom: 6,
+  },
+  sectionBody: {
+    fontSize: 13.5,
+    fontWeight: '300',
+    lineHeight: 21,
+    letterSpacing: -0.1,
+  },
 });

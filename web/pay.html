@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pay with UPI · Fairpay</title><link rel="stylesheet" href="style.css"></head><body><div class="card">
+<div class="logo">fair<span>pay</span></div>
+<h1 id="to">Pay</h1><div class="amount" id="amt"></div><p id="note"></p>
+<a class="btn primary" id="pay" href="#">Pay with UPI app</a>
+<p id="vpa" style="margin-top:14px"></p>
+<small>Opens GPay / PhonePe / Paytm / BHIM with the amount filled in. Fairpay never touches your money.</small>
+</div><script src="common.js"></script><script>
+var u=safeDeep(qp('u'));
+txt('to','Pay '+(qp('p')||'your friend'));txt('amt',qp('a'));txt('note',qp('n'));
+if(u){document.getElementById('pay').href=u;try{txt('vpa','UPI ID: '+(new URLSearchParams(u.split('?')[1]).get('pa')||''))}catch(e){}
+ if(/Android/i.test(navigator.userAgent)){setTimeout(function(){location.href=u},300)}}
+else{document.getElementById('pay').style.display='none';txt('note','This payment link is invalid.')}
+</script></body></html>

@@ -15,8 +15,7 @@ import { SoftCard } from '@/components/SoftCard';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { FadeIn } from '@/components/FadeIn';
 import { SettledUp } from '@/assets/illustrations';
-import { transferKey, useTripStore } from '@/store/trips';
-import { useProStore } from '@/store/pro';
+import { useTripStore } from '@/store/trips';
 import { useColors, useThemeStore } from '@/store/theme';
 import { computeBalances, minimizeTransfers, type Transfer } from '@/lib/settle';
 import {
@@ -37,30 +36,31 @@ export default function SettleScreen() {
   const trip = useTripStore((s) => s.trips.find((t) => t.id === id));
   const markTransferPaid = useTripStore((s) => s.markTransferPaid);
   const unmarkTransferPaid = useTripStore((s) => s.unmarkTransferPaid);
-  const isPro = useProStore((s) => s.isPro);
-  const isTripUnlocked = useProStore((s) => s.isTripUnlocked);
-  const hasTripAccess = isPro || (trip?.id ? isTripUnlocked(trip.id) : false);
 
+  // Balances already include confirmed shares and recorded settle-ups,
+  // so whatever transfers remain are still owed.
   const balances = useMemo(
-    () => (trip ? computeBalances(trip.members, trip.expenses) : []),
+    () => (trip ? computeBalances(trip.members, trip.expenses, trip.paidTransfers) : []),
     [trip],
   );
-  const transfers = useMemo(() => minimizeTransfers(balances), [balances]);
-
-  const paidKeys = useMemo(() => {
-    const set = new Set<string>();
-    trip?.paidTransfers.forEach((p) => set.add(transferKey(p.fromId, p.toId, p.amount)));
-    return set;
-  }, [trip]);
-
-  const unpaid = useMemo(
-    () => transfers.filter((t) => !paidKeys.has(transferKey(t.fromId, t.toId, t.amount))),
-    [transfers, paidKeys],
+  const unpaid = useMemo(() => minimizeTransfers(balances), [balances]);
+  const paid = useMemo<(Transfer & { paidId: string })[]>(
+    () =>
+      (trip?.paidTransfers ?? []).map((p) => {
+        const from = trip!.members.find((m) => m.id === p.fromId);
+        const to = trip!.members.find((m) => m.id === p.toId);
+        return {
+          paidId: p.id,
+          fromId: p.fromId,
+          fromName: from?.name ?? 'Someone',
+          toId: p.toId,
+          toName: to?.name ?? 'Someone',
+          amount: p.amount,
+        };
+      }),
+    [trip],
   );
-  const paid = useMemo(
-    () => transfers.filter((t) => paidKeys.has(transferKey(t.fromId, t.toId, t.amount))),
-    [transfers, paidKeys],
-  );
+  const transfers = unpaid;
 
   if (!trip) {
     return (
@@ -76,6 +76,7 @@ export default function SettleScreen() {
       method,
       payeeName: t.toName,
       amount: t.amount,
+      currency: trip.currency,
       note: trip.name,
     });
 
@@ -98,38 +99,27 @@ export default function SettleScreen() {
     await openWhatsAppWithMessage(message);
   };
 
+  /** One message for the group chat with every payment that's left */
   const notifyAll = async () => {
-    if (!hasTripAccess) {
-      Alert.alert(
-        'Batch WhatsApp Settlement',
-        'Batch notify is unlocked with a ₹49 Trip Pass or Fairpay Pro.',
-        [
-          { text: 'Not now', style: 'cancel' },
-          {
-            text: 'View Options',
-            onPress: () =>
-              router.push({
-                pathname: '/pro',
-                params: { tripId: trip.id },
-              }),
-          },
-        ],
-      );
-      return;
-    }
-    for (const t of unpaid) {
-      await notifyOne(t);
-      await new Promise((resolve) => setTimeout(resolve, 600));
-    }
+    const lines = unpaid.map((t) => {
+      const link = buildPayLink({
+        method: t.toPayMethod,
+        payeeName: t.toName,
+        amount: t.amount,
+        currency: trip.currency,
+        note: trip.name,
+      });
+      const how = t.toPayMethod?.handle ? ` (${t.toPayMethod.handle})` : '';
+      return `• ${t.fromName} → ${t.toName}${how}: ${formatMoney(t.amount, trip.currency)}${link ? `\n   ${link}` : ''}`;
+    });
+    await openWhatsAppWithMessage(
+      [`💸 *Settle up — ${trip.name}*`, ...lines, '— sent via Fairpay 💚'].join('\n'),
+    );
   };
 
-  const togglePaid = (t: Transfer) => {
-    const key = transferKey(t.fromId, t.toId, t.amount);
-    const existing = trip.paidTransfers.find(
-      (p) => transferKey(p.fromId, p.toId, p.amount) === key,
-    );
-    if (existing) {
-      unmarkTransferPaid(trip.id, existing.id);
+  const togglePaid = (t: Transfer & { paidId?: string }) => {
+    if (t.paidId) {
+      unmarkTransferPaid(trip.id, t.paidId);
     } else {
       markTransferPaid(trip.id, {
         fromId: t.fromId,
@@ -148,9 +138,7 @@ export default function SettleScreen() {
           <Ionicons name="chevron-back" size={24} color={c.text} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: c.text }]}>Settle up</Text>
-        <Pressable hitSlop={12} style={styles.iconBtn} onPress={() => router.push('/pro')}>
-          <Ionicons name="diamond-outline" size={20} color={c.text} />
-        </Pressable>
+        <View style={styles.iconBtn} />
       </View>
 
       <ScrollView
@@ -301,7 +289,7 @@ export default function SettleScreen() {
       {unpaid.length > 0 ? (
         <View style={[styles.footer, { paddingBottom: insets.bottom + space.lg }]}>
           <PrimaryButton
-            label={isPro ? 'Notify all unpaid' : 'Batch notify · Pro'}
+            label="Send all on WhatsApp"
             variant="accent"
             onPress={notifyAll}
           />
@@ -331,7 +319,9 @@ const styles = StyleSheet.create({
   },
   section: {
     ...type.footnote,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: '500',
+    letterSpacing: 0.1,
     marginBottom: space.sm,
   },
   balanceRow: {

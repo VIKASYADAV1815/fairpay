@@ -3,7 +3,7 @@ import * as Sharing from 'expo-sharing';
 import { Asset } from 'expo-asset';
 import { readAsStringAsync, EncodingType } from 'expo-file-system/legacy';
 import type { Trip } from '@/store/trips';
-import { memberPayMethod } from '@/store/trips';
+import { memberPayMethod, tripTotal } from '@/store/trips';
 import { computeBalances, minimizeTransfers } from '@/lib/settle';
 import { formatMoney, getCurrency } from '@/lib/currency';
 import { useAuthStore } from '@/store/auth';
@@ -62,6 +62,11 @@ function getTripMessage(trip: Trip, done: boolean): string {
   return m[t.length % m.length];
 }
 
+/* ═══ Circular Cash Orbit Brand Mark for PDF Reports ═══ */
+function pdfCashOrbitSvg(size = 20, whiteFill = '#000000', limeFill = '#B2FF24'): string {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none" style="vertical-align:middle;display:inline-block"><path d="M 99.2 31.4 L 92.9 24.0 L 86.5 18.7 L 85.4 18.4 L 84.3 17.2 L 78.3 13.9 L 77.6 13.9 L 76.1 12.7 L 74.2 12.0 L 73.1 12.0 L 70.1 13.9 L 68.6 14.2 L 66.7 15.7 L 64.9 16.5 L 62.6 18.4 L 61.5 18.7 L 60.0 20.2 L 58.5 21.0 L 53.6 25.1 L 46.6 32.2 L 42.8 36.7 L 39.8 40.8 L 39.5 41.9 L 37.6 44.1 L 33.9 50.8 L 33.1 53.1 L 32.0 54.6 L 33.1 55.7 L 33.1 56.1 L 46.6 69.2 L 49.5 65.0 L 54.4 59.4 L 58.1 56.5 L 59.3 55.0 L 60.4 54.6 L 62.2 52.7 L 65.6 50.5 L 74.2 46.0 L 80.2 43.8 L 81.7 43.8 L 85.8 42.3 L 94.4 41.1 L 104.5 41.5 L 103.3 38.5 Z" fill="${limeFill}" /><path d="M 101.8 46.4 L 98.8 46.0 L 95.9 46.0 L 95.5 46.4 L 93.2 46.4 L 94.4 48.6 L 96.2 56.1 L 96.2 68.4 L 95.5 71.8 L 93.6 77.7 L 89.5 85.6 L 86.1 89.7 L 81.7 94.2 L 79.8 95.7 L 75.3 98.7 L 70.1 101.3 L 66.0 102.4 L 66.4 103.1 L 70.8 102.4 L 74.2 100.9 L 76.4 100.5 L 81.7 97.9 L 88.0 93.4 L 93.6 87.8 L 97.7 82.2 L 97.7 81.5 L 100.0 77.7 L 101.5 74.4 L 103.7 64.7 L 104.1 60.2 L 103.7 53.8 Z" fill="${limeFill}" /><path d="M 86.9 64.7 L 72.7 50.8 L 69.3 55.7 L 62.6 62.8 L 55.5 68.4 L 47.7 72.9 L 42.4 75.1 L 33.5 77.7 L 24.5 78.9 L 15.2 78.5 L 17.8 84.1 L 21.2 89.3 L 24.1 93.1 L 29.0 97.9 L 31.2 99.8 L 36.8 103.5 L 44.3 107.3 L 46.6 107.6 L 48.0 106.5 L 49.5 106.1 L 52.2 104.6 L 60.0 99.4 L 66.7 93.8 L 71.6 88.9 L 77.2 82.2 L 81.3 76.2 L 83.9 71.8 L 86.9 65.8 Z" fill="${whiteFill}" /><path d="M 55.1 16.9 L 52.5 16.9 L 46.6 18.4 L 41.7 20.2 L 38.0 22.1 L 32.0 26.2 L 25.3 32.9 L 23.0 35.9 L 18.9 43.8 L 17.0 49.4 L 15.9 55.7 L 15.9 65.0 L 16.7 69.9 L 17.8 73.3 L 20.0 73.3 L 20.4 73.6 L 24.5 73.6 L 24.9 73.3 L 25.6 73.3 L 25.6 72.5 L 24.9 71.0 L 23.8 67.3 L 23.0 63.5 L 22.6 59.1 L 23.0 51.6 L 24.1 46.7 L 25.6 42.3 L 28.6 36.3 L 32.4 31.1 L 38.0 25.4 L 40.9 23.2 L 48.0 19.1 L 54.0 16.9 Z" fill="${whiteFill}" /></svg>`;
+}
+
 /* ═══ Load iPhone frame as base64 ═══ */
 async function loadPhoneFrame(): Promise<string> {
   try {
@@ -92,19 +97,19 @@ async function fetchImageBase64(url: string, timeoutMs = 2500): Promise<string> 
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const res = await fetch(url, { signal: ctrl.signal });
     clearTimeout(timer);
-    if (!res.ok) return url;
+    if (!res.ok) return '';
     const blob = await res.blob();
     return new Promise((resolve) => {
       const reader = new FileReader();
       reader.onloadend = () => {
         if (typeof reader.result === 'string') resolve(reader.result);
-        else resolve(url);
+        else resolve('');
       };
-      reader.onerror = () => resolve(url);
+      reader.onerror = () => resolve('');
       reader.readAsDataURL(blob);
     });
   } catch {
-    return url;
+    return '';
   }
 }
 
@@ -182,11 +187,53 @@ async function loadMemberAvatars(
   };
 }
 
+/* ═══ Upload local receipt to get a clickable public https:// URL for the PDF ═══ */
+async function getPublicReceiptUrl(uri: string, b64?: string): Promise<string> {
+  if (uri.startsWith('http://') || uri.startsWith('https://')) {
+    return uri;
+  }
+  try {
+    const formData = new FormData();
+    if (b64 && b64.startsWith('data:')) {
+      const parts = b64.split(',');
+      const mime = parts[0].match(/:(.*?);/)?.[1] || 'image/jpeg';
+      const binary = atob(parts[1]);
+      const array = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        array[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([array], { type: mime });
+      formData.append('file', blob, 'receipt.jpg');
+    } else {
+      formData.append('file', {
+        uri,
+        type: 'image/jpeg',
+        name: 'receipt.jpg',
+      } as any);
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const res = await fetch('https://tmpfiles.org/api/v1/upload', {
+      method: 'POST',
+      body: formData,
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const json = await res.json();
+    if (json?.data?.url) {
+      return json.data.url.replace('tmpfiles.org/', 'tmpfiles.org/dl/');
+    }
+  } catch (err) {
+    console.log('[Report] Could not upload receipt link:', err);
+  }
+  return uri;
+}
+
 export async function shareTripPdf(trip: Trip) {
   const currency = trip.currency ?? 'INR';
   const sym = getCurrency(currency).symbol;
-  const total = trip.expenses.reduce((a, e) => a + e.amount, 0);
-  const balances = computeBalances(trip.members, trip.expenses);
+  const total = tripTotal(trip);
+  const balances = computeBalances(trip.members, trip.expenses, trip.paidTransfers);
   const transfers = minimizeTransfers(balances);
   const now = new Date();
   const fDate = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -196,10 +243,11 @@ export async function shareTripPdf(trip: Trip) {
   const pendingAmt = transfers.reduce((a, t) => a + t.amount, 0);
   const msg = getTripMessage(trip, done);
 
-  // Pre-fetch receipt thumbnails
+  // Pre-fetch receipt thumbnails & clickable public URLs
   const receiptExpenses = trip.expenses.filter((e) => !!e.receiptUri);
   const receiptCount = receiptExpenses.length;
   const receiptThumbnails: Record<string, string> = {};
+  const receiptHttpUrls: Record<string, string> = {};
 
   // Load phone mockup frame, member avatars, and receipt thumbnails concurrently
   const [phoneImg, avatarData] = await Promise.all([
@@ -210,12 +258,113 @@ export async function shareTripPdf(trip: Trip) {
         try {
           const b64 = await fetchImageBase64(e.receiptUri!, 2000);
           receiptThumbnails[e.id] = b64;
+          const httpUrl = await getPublicReceiptUrl(e.receiptUri!, b64);
+          receiptHttpUrls[e.id] = httpUrl;
         } catch {
           // ignore
         }
       }),
     ),
   ]);
+
+  const totalPages = 2 + (receiptExpenses.length > 0 ? Math.ceil(receiptExpenses.length / 2) : 0);
+
+  // ── Build Receipts Appendix Pages (High-Res Large View, Pure Apple Minimalism) ──
+  const receiptPages: string[] = [];
+  const RECEIPT_PER_PAGE = 2;
+  for (let p = 0; p < receiptExpenses.length; p += RECEIPT_PER_PAGE) {
+    const pageExpenses = receiptExpenses.slice(p, p + RECEIPT_PER_PAGE);
+    const pageNum = 3 + Math.floor(p / RECEIPT_PER_PAGE);
+
+    const cards = pageExpenses.map((e) => {
+      const payer = trip.members.find((m) => m.id === e.paidById);
+      const pName = payer?.name || 'Member';
+      const dt = e.createdAt ? new Date(e.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : fDate;
+      const rThumb = receiptThumbnails[e.id];
+      const directUrl = receiptHttpUrls[e.id] || (e.receiptUri?.startsWith('http') ? e.receiptUri : undefined);
+      const isValidImage = rThumb && (rThumb.startsWith('data:image') || rThumb.startsWith('http'));
+
+      const imageHtml = isValidImage
+        ? `<div style="text-align:center;background-color:#F2F2F7;border-radius:10px;padding:12px;min-height:170px;max-height:280px;display:flex;align-items:center;justify-content:center;overflow:hidden">
+            <img src="${rThumb}" style="max-height:260px;max-width:100%;object-fit:contain;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,0.06)" />
+          </div>`
+        : `<div style="text-align:center;background-color:#F9F9FB;border-radius:10px;padding:28px 16px;color:#8E8E93">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#8E8E93" stroke-width="1.3" style="display:inline-block;margin-bottom:6px">
+              <rect x="3" y="3" width="18" height="18" rx="4"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <path d="M21 15l-5-5L5 21"/>
+            </svg>
+            <div style="font-size:9.5px;font-weight:400;color:#3A3A3C">Receipt Archived with Expense</div>
+            <div style="font-size:7.5px;color:#8E8E93;margin-top:2px">Stored in local trip ledger · ${esc(dt)}</div>
+          </div>`;
+
+      return `
+        <div id="receipt-${e.id}" style="background-color:#FFFFFF;border:0.5px solid rgba(0,0,0,0.08);border-radius:12px;padding:12px 14px;margin-bottom:12px;page-break-inside:avoid;box-shadow:0 1px 4px rgba(0,0,0,0.02)">
+          <table style="width:100%;margin-bottom:8px"><tr>
+            <td style="vertical-align:middle">
+              <div style="display:table">
+                <div style="display:table-cell;vertical-align:middle">
+                  <span style="font-size:13px;font-weight:600;color:#000;letter-spacing:-0.2px">${esc(e.title)}</span>
+                </div>
+                ${e.tag ? `<div style="display:table-cell;vertical-align:middle;padding-left:8px"><span style="display:inline-block;background-color:#F2F2F7;color:#3A3A3C;padding:1.5px 6px;border-radius:4px;font-size:7.5px;font-weight:500">${esc(e.tag)}</span></div>` : ''}
+              </div>
+              <div style="font-size:8px;color:#8E8E93;margin-top:2px;font-weight:300">
+                Paid by <b style="color:#000;font-weight:500">${esc(pName)}</b> &nbsp;&middot;&nbsp; ${dt}
+              </div>
+            </td>
+            <td style="vertical-align:middle;text-align:right">
+              <div style="font-size:15px;font-weight:300;color:#000;letter-spacing:-0.5px">${esc(formatMoney(e.amount, e.currency))}</div>
+              ${directUrl ? `<a href="${directUrl}" target="_blank" style="font-size:7.5px;color:#007AFF;text-decoration:none;font-weight:500;display:inline-block;margin-top:2px">View Online &#x2197;</a>` : ''}
+            </td>
+          </tr></table>
+          ${imageHtml}
+        </div>
+      `;
+    }).join('');
+
+    receiptPages.push(`
+      <div class="page white" style="padding:22px 30px 14px">
+        <table style="width:100%;margin-bottom:8px"><tr>
+          <td style="vertical-align:top">
+            <div style="display:table;margin-bottom:4px">
+              <div style="display:table-cell;vertical-align:middle;padding-right:8px">
+                ${pdfCashOrbitSvg(20, '#000000', '#B2FF24')}
+              </div>
+              <div style="display:table-cell;vertical-align:middle">
+                <div style="font-size:18px;color:#000;letter-spacing:-0.4px;line-height:1"><span style="font-weight:300">fair</span><span style="font-weight:800">pay</span></div>
+              </div>
+              <div style="display:table-cell;vertical-align:middle;padding-left:8px">
+                <span style="display:inline-block;background-color:#B2FF24;color:#000;padding:2px 7px;border-radius:4px;font-size:7.5px;font-weight:600;letter-spacing:0.02em">Receipts Appendix</span>
+              </div>
+            </div>
+            <div style="font-size:7.5px;color:#8E8E93;font-weight:300">
+              Ref: <b style="color:#000;font-weight:500">FP-${esc(trip.inviteCode)}</b> &nbsp;&middot;&nbsp; Itemized audit receipts for <b style="color:#000;font-weight:500">${esc(trip.name)}</b>
+            </div>
+          </td>
+          <td style="vertical-align:top;text-align:right">
+            <div style="font-size:16px;font-weight:300;color:#000;letter-spacing:-0.4px;margin-bottom:2px">${esc(trip.name)}</div>
+            <div style="font-size:7.5px;color:#8E8E93;font-weight:300">
+              Page ${pageNum} of ${totalPages} &nbsp;&middot;&nbsp; ${fDate}
+            </div>
+          </td>
+        </tr></table>
+        <div style="height:1px;background-color:#E5E5EA;margin-bottom:12px"></div>
+
+        ${cards}
+
+        <div style="position:absolute;bottom:0;left:0;right:0;width:100%;background-color:#F2F2F7;border-top:1px solid #E5E5EA" class="fill">
+          <table style="width:100%"><tr>
+            <td style="padding:8px 30px;font-size:7.5px;color:#8E8E93;vertical-align:middle;font-weight:300">
+              Powered by <b style="color:#000;font-weight:700">Fairpay</b> &nbsp;&middot;&nbsp; Page ${pageNum} of ${totalPages} &nbsp;&middot;&nbsp; ${fDate}
+            </div>
+            <td style="padding:8px 30px;text-align:right;font-size:7.5px;color:#8E8E93;vertical-align:middle;font-weight:300">
+              <b style="color:#000;font-weight:500">${esc(trip.name)}</b> &nbsp;&middot;&nbsp; fairpay.app
+            </td>
+          </tr></table>
+        </div>
+      </div>
+    `);
+  }
 
   // ── Build expense rows ──
   const expRows = trip.expenses.map((e, i) => {
@@ -227,12 +376,17 @@ export async function shareTripPdf(trip: Trip) {
     const sa = sc > 0 ? e.amount / sc : e.amount;
     const bg = i % 2 === 0 ? '#FFFFFF' : '#F9F9F9';
     const rThumb = receiptThumbnails[e.id];
+    const receiptLink = `#receipt-${e.id}`;
+    const isValidThumb = rThumb && (rThumb.startsWith('data:image') || rThumb.startsWith('http'));
+    const receiptHtml = e.receiptUri
+      ? ` <a href="${receiptLink}" style="text-decoration:none;display:inline-block;vertical-align:middle"><span style="display:inline-block;background-color:#EFEFF4;color:#1C1C1E;padding:2px 6px;border-radius:4px;font-size:7.5px;font-weight:500;margin-top:2px;vertical-align:middle;cursor:pointer">${isValidThumb ? `<img src="${rThumb}" style="width:11px;height:11px;border-radius:2px;object-fit:cover;vertical-align:middle;margin-right:3px;display:inline-block" />` : ''}&#x1F4CE; Receipt</span></a>`
+      : '';
     return `<tr>
       <td style="background-color:${bg};padding:7px 12px;border-bottom:1px solid #E5E5EA;color:#3A3A3C;font-size:9.5px;white-space:nowrap">${esc(dt)}</td>
-      <td style="background-color:${bg};padding:7px 12px;border-bottom:1px solid #E5E5EA;font-size:9.5px"><span style="color:#000;font-weight:400">${esc(e.title)}</span>${e.tag ? `<br><span style="font-size:7px;color:#8E8E93;background-color:#F2F2F7;padding:1px 5px;border-radius:3px;display:inline-block;margin-top:2px">${esc(e.tag)}</span>` : ''}${e.recurring ? ` <span style="font-size:7px;color:#92400E;background:#FEF3C7;padding:1px 4px;border-radius:3px;font-weight:400">recurring</span>` : ''}${e.receiptUri ? ` <span style="display:inline-block;background-color:#EFEFF4;color:#1C1C1E;padding:1px 5px;border-radius:3px;font-size:7px;font-weight:500;margin-top:2px;vertical-align:middle">${rThumb ? `<img src="${rThumb}" style="width:11px;height:11px;border-radius:2px;object-fit:cover;vertical-align:middle;margin-right:3px;display:inline-block" />` : ''}&#x1F4CE; Receipt</span>` : ''}</td>
+      <td style="background-color:${bg};padding:7px 12px;border-bottom:1px solid #E5E5EA;font-size:9.5px"><span style="color:#000;font-weight:400">${esc(e.title)}</span>${e.tag ? `<br><span style="font-size:7px;color:#8E8E93;background-color:#F2F2F7;padding:1px 5px;border-radius:3px;display:inline-block;margin-top:2px">${esc(e.tag)}</span>` : ''}${e.recurring ? ` <span style="font-size:7px;color:#92400E;background:#FEF3C7;padding:1px 4px;border-radius:3px;font-weight:400">recurring</span>` : ''}${receiptHtml}</td>
       <td style="background-color:${bg};padding:7px 12px;border-bottom:1px solid #E5E5EA;font-size:9.5px"><span style="display:inline-block;background-color:#B2FF24;color:#000;padding:2px 7px;border-radius:4px;font-size:8.5px;font-weight:400" class="green">${pm ? payIcon(pm.rail, 11) : ''}${esc(pName)}</span></td>
-      <td style="background-color:${bg};padding:7px 12px;border-bottom:1px solid #E5E5EA;text-align:right;font-size:10.5px"><span style="color:#000;font-weight:400">${esc(formatMoney(e.amount, currency))}</span></td>
-      <td style="background-color:${bg};padding:7px 12px;border-bottom:1px solid #E5E5EA;text-align:right;font-size:8.5px;color:#8E8E93">${esc(formatMoney(sa, currency))}/ea</td>
+      <td style="background-color:${bg};padding:7px 12px;border-bottom:1px solid #E5E5EA;text-align:right;font-size:10.5px"><span style="color:#000;font-weight:400">${esc(formatMoney(e.amount, e.currency))}</span></td>
+      <td style="background-color:${bg};padding:7px 12px;border-bottom:1px solid #E5E5EA;text-align:right;font-size:8.5px;color:#8E8E93">${esc(formatMoney(sa, e.currency))}/ea</td>
     </tr>`;
   }).join('');
 
@@ -297,16 +451,19 @@ export async function shareTripPdf(trip: Trip) {
     const payer = trip.members.find((m) => m.id === e.paidById);
     const pName = payer?.name || 'Member';
     const rThumb = receiptThumbnails[e.id];
+    const receiptLink = receiptHttpUrls[e.id] || (e.receiptUri?.startsWith('http') ? e.receiptUri : '#');
+    const receiptMockHtml = e.receiptUri
+      ? ` <a href="${receiptLink}" target="_blank" style="text-decoration:none;display:inline-block;vertical-align:middle"><span style="display:inline-block;font-size:7px;background-color:#2C2C2E;border:0.5px solid #3A3A3C;color:#B2FF24;padding:0.5px 4px;border-radius:3px;vertical-align:middle;cursor:pointer">${rThumb ? `<img src="${rThumb}" style="width:9px;height:9px;border-radius:2px;object-fit:cover;vertical-align:middle;margin-right:2px;display:inline-block" />` : ''}&#x1F4CE; Receipt</span></a>`
+      : '';
     return `<div style="display:table;width:100%;padding:3px 0;border-bottom:1px solid #3A3A3C">
       <div style="display:table-cell;vertical-align:middle">
         <div style="color:#FFFFFF;font-weight:400;font-size:9px">
-          ${esc(e.title)}
-          ${e.receiptUri ? ` <span style="display:inline-block;font-size:7px;background-color:#2C2C2E;border:0.5px solid #3A3A3C;color:#B2FF24;padding:0.5px 4px;border-radius:3px;vertical-align:middle">${rThumb ? `<img src="${rThumb}" style="width:9px;height:9px;border-radius:2px;object-fit:cover;vertical-align:middle;margin-right:2px;display:inline-block" />` : ''}&#x1F4CE; Receipt</span>` : ''}
+          ${esc(e.title)}${receiptMockHtml}
         </div>
         <div style="color:#8E8E93;font-size:7px;font-weight:300">Paid by ${esc(pName)}${e.tag ? ` &middot; ${esc(e.tag)}` : ''}</div>
       </div>
       <div style="display:table-cell;vertical-align:middle;text-align:right">
-        <div style="color:#FFFFFF;font-weight:400;font-size:9px">${esc(formatMoney(e.amount, currency))}</div>
+        <div style="color:#FFFFFF;font-weight:400;font-size:9px">${esc(formatMoney(e.amount, e.currency))}</div>
       </div>
     </div>`;
   }).join('');
@@ -391,10 +548,10 @@ table { border-collapse: collapse; }
       <td style="vertical-align:top">
         <div style="display:table;margin-bottom:5px">
           <div style="display:table-cell;vertical-align:middle;padding-right:9px">
-            <svg width="25" height="25" viewBox="0 0 44 64"><rect x="8" y="12" width="10" height="40" rx="4" fill="#000"/><rect x="8" y="12" width="28" height="10" rx="4" fill="#000"/><rect x="8" y="27" width="22" height="10" rx="4" fill="#B2FF24"/></svg>
+            ${pdfCashOrbitSvg(24, '#000000', '#B2FF24')}
           </div>
           <div style="display:table-cell;vertical-align:middle">
-            <div style="font-size:24px;font-weight:700;color:#000;letter-spacing:-0.5px;line-height:1">Fairpay</div>
+            <div style="font-size:24px;color:#000;letter-spacing:-0.5px;line-height:1"><span style="font-weight:300">fair</span><span style="font-weight:800">pay</span></div>
           </div>
           <div style="display:table-cell;vertical-align:middle;padding-left:10px">
             <span style="display:inline-block;background-color:#F2F2F7;color:#3A3A3C;padding:2px 8px;border-radius:4px;font-size:7.5px;font-weight:500;letter-spacing:0.02em">Statement</span>
@@ -550,8 +707,8 @@ table { border-collapse: collapse; }
   <div style="position:absolute;bottom:0;left:0;right:0;width:100%;background-color:#F2F2F7;border-top:1px solid #E5E5EA" class="fill">
     <table style="width:100%"><tr>
       <td style="padding:8px 30px;font-size:7.5px;color:#8E8E93;vertical-align:middle;font-weight:300">
-        <svg width="10" height="10" viewBox="0 0 44 64" style="vertical-align:middle;margin-right:4px"><rect x="8" y="12" width="10" height="40" rx="4" fill="#8E8E93"/><rect x="8" y="12" width="28" height="10" rx="4" fill="#8E8E93"/><rect x="8" y="27" width="22" height="10" rx="4" fill="#B2FF24"/></svg>
-        Powered by <b style="color:#000;font-weight:700">Fairpay</b> &nbsp;&middot;&nbsp; Page 1 of 2 &nbsp;&middot;&nbsp; ${fDate} &nbsp;&middot;&nbsp; ${fTime}
+        ${pdfCashOrbitSvg(11, '#8E8E93', '#B2FF24')}
+        Powered by <b style="color:#000;font-weight:700">Fairpay</b> &nbsp;&middot;&nbsp; Page 1 of ${totalPages} &nbsp;&middot;&nbsp; ${fDate} &nbsp;&middot;&nbsp; ${fTime}
       </td>
       <td style="padding:8px 30px;text-align:right;font-size:7.5px;color:#8E8E93;vertical-align:middle;font-weight:300">
         <b style="color:#000;font-weight:500">${esc(trip.name)}</b> &nbsp;&middot;&nbsp; ${trip.members.length} members &nbsp;&middot;&nbsp; fairpay.app
@@ -567,12 +724,12 @@ table { border-collapse: collapse; }
   <!-- Top meta bar -->
   <table style="width:100%;margin-bottom:14px"><tr>
     <td style="vertical-align:middle;text-align:left">
-      <svg width="12" height="12" viewBox="0 0 44 64" style="vertical-align:middle;margin-right:4px"><rect x="8" y="12" width="10" height="40" rx="4" fill="#000"/><rect x="8" y="12" width="28" height="10" rx="4" fill="#000"/><rect x="8" y="27" width="22" height="10" rx="4" fill="#B2FF24"/></svg>
+      ${pdfCashOrbitSvg(13, '#000000', '#B2FF24')}
       <span style="font-size:10px;color:#000;vertical-align:middle;font-weight:700">Fairpay</span>
       <span style="font-size:8.5px;color:#8E8E93;margin-left:4px;font-weight:300">&middot; Group Statement</span>
     </td>
     <td style="text-align:right;vertical-align:middle">
-      <span style="font-size:8px;color:#8E8E93;font-weight:300">${fDate} &nbsp;&middot;&nbsp; Page 2 of 2</span>
+      <span style="font-size:8px;color:#8E8E93;font-weight:300">${fDate} &nbsp;&middot;&nbsp; Page 2 of ${totalPages}</span>
     </td>
   </tr></table>
 
@@ -614,8 +771,8 @@ table { border-collapse: collapse; }
       <!-- App bar -->
       <div style="display:table;width:100%;margin-bottom:7px">
         <div style="display:table-cell;vertical-align:middle">
-          <svg width="12" height="12" viewBox="0 0 44 64" style="vertical-align:middle;margin-right:4px"><rect x="8" y="12" width="10" height="40" rx="4" fill="#fff"/><rect x="8" y="12" width="28" height="10" rx="4" fill="#fff"/><rect x="8" y="27" width="22" height="10" rx="4" fill="#B2FF24"/></svg>
-          <span style="font-size:11.5px;font-weight:700;color:#FFF;vertical-align:middle">Fairpay</span>
+          ${pdfCashOrbitSvg(13, '#FFFFFF', '#B2FF24')}
+          <span style="font-size:11.5px;color:#FFF;vertical-align:middle"><span style="font-weight:300">fair</span><span style="font-weight:800;color:#B2FF24">pay</span></span>
         </div>
         <div style="display:table-cell;text-align:right;vertical-align:middle">
           ${avatarData.userAvatar ? `<img src="${avatarData.userAvatar}" style="width:19px;height:19px;border-radius:50%;border:1.5px solid #B2FF24;vertical-align:middle;object-fit:cover;display:inline-block;box-sizing:border-box" />` : `<span style="font-size:7px;color:#8E8E93;background-color:#2C2C2E;padding:2px 5px;border-radius:3.5px;font-weight:600" class="phonedark">GROUP</span>`}
@@ -696,7 +853,7 @@ table { border-collapse: collapse; }
   <div style="position:absolute;bottom:0;left:0;right:0;width:100%;padding:0 30px 14px;text-align:center">
     <div style="border-top:1px solid #D1D1D6;padding-top:7px">
       <div style="font-size:8px;color:#8E8E93;margin-bottom:2px;font-weight:300">
-        <svg width="10" height="10" viewBox="0 0 44 64" style="vertical-align:middle;margin-right:4px"><rect x="8" y="12" width="10" height="40" rx="4" fill="#8E8E93"/><rect x="8" y="12" width="28" height="10" rx="4" fill="#8E8E93"/><rect x="8" y="27" width="22" height="10" rx="4" fill="#B2FF24"/></svg>
+        ${pdfCashOrbitSvg(11, '#8E8E93', '#B2FF24')}
         Generated by <b style="color:#000;font-weight:700">Fairpay</b> &nbsp;&middot;&nbsp; ${fDate} &nbsp;&middot;&nbsp; ${fTime}
       </div>
       <div style="font-size:7.5px;color:#8E8E93;font-weight:300">fairpay.app &nbsp;&bull;&nbsp; Settle smarter &nbsp;&bull;&nbsp; Zero-friction group expenses &nbsp;&bull;&nbsp; v1.0</div>
@@ -704,6 +861,8 @@ table { border-collapse: collapse; }
   </div>
 
 </div>
+
+${receiptPages.join('')}
 
 </body></html>`;
 

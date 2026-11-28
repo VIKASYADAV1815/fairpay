@@ -51,6 +51,9 @@ const styles = StyleSheet.create({
   },
   title: {
     ...type.headline,
+    fontSize: 16,
+    fontWeight: '500',
+    letterSpacing: -0.2,
     flex: 1,
     textAlign: 'center',
   },

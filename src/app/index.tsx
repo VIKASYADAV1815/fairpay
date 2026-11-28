@@ -21,7 +21,7 @@ import { FairpayLogo } from '@/components/FairpayLogo';
 import { SectionLabel } from '@/components/SectionLabel';
 import { EmptyState } from '@/components/EmptyState';
 import { SyncingBadge } from '@/components/SyncingBadge';
-import { useTripStore, type ExpenseStatus } from '@/store/trips';
+import { useTripStore, tripTotal, type ExpenseStatus } from '@/store/trips';
 import { useProStore } from '@/store/pro';
 import { useAuthStore } from '@/store/auth';
 import { useColors, useThemeStore } from '@/store/theme';
@@ -78,7 +78,12 @@ export default function HomeScreen() {
           ...e,
           groupId: t.id,
           groupName: t.name,
-          status: (e.status ?? 'pending') as ExpenseStatus,
+          status: ((): ExpenseStatus => {
+            const others = e.splits.filter((x) => x.memberId !== e.paidById);
+            const paid = others.filter((x) => x.isPaid).length;
+            if (!others.length || paid === others.length) return 'settled';
+            return paid > 0 ? 'received' : 'pending';
+          })(),
         })),
       ),
     [trips],
@@ -94,7 +99,7 @@ export default function HomeScreen() {
     purpose?: string,
     currency?: import('@/lib/currency').CurrencyCode,
   ) => {
-    const trip = addTrip(groupName, purpose, currency, name || 'You');
+    const trip = addTrip(groupName, purpose, currency, name || undefined);
     setSheetOpen(false);
     // onboard=1 opens add-crew; need 2+ people before splits work
     router.push({ pathname: '/trip/[id]', params: { id: trip.id, onboard: '1' } });
@@ -338,7 +343,7 @@ export default function HomeScreen() {
         ) : (
           <View style={styles.tripList}>
             {trips.map((trip, i) => {
-              const total = trip.expenses.reduce((a, e) => a + e.amount, 0);
+              const total = tripTotal(trip);
               return (
                 <MotiView
                   key={trip.id}
@@ -523,20 +528,35 @@ const styles = StyleSheet.create({
   },
   greeting: {
     ...type.largeTitle,
-    fontSize: 30,
-    lineHeight: 36,
-    fontWeight: '800',
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '600', // Lil bolder greeting as requested ("Good evening, Vikas")
     letterSpacing: -0.5,
   },
   greetingSub: {
     ...type.body,
-    fontSize: 15,
-    lineHeight: 22,
-    marginTop: 6,
+    fontSize: 13.5,
+    lineHeight: 20,
+    fontWeight: '300', // Thinner contrast
+    letterSpacing: -0.1,
+    marginTop: 4,
   },
   authCard: { marginBottom: space.lg },
-  authTitle: { ...type.title3 },
-  authBody: { ...type.footnote, marginTop: 4, opacity: 0.85 },
+  authTitle: {
+    ...type.title3,
+    fontSize: 18,
+    fontWeight: '600',
+    letterSpacing: -0.3,
+  },
+  authBody: {
+    ...type.footnote,
+    fontSize: 13,
+    fontWeight: '300',
+    lineHeight: 18,
+    letterSpacing: -0.1,
+    marginTop: 4,
+    opacity: 0.85,
+  },
   authRow: { flexDirection: 'row', gap: space.sm, marginTop: space.lg },
   authBtn: {
     flex: 1,
@@ -551,7 +571,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1.5,
   },
-  authBtnText: { ...type.subheadline },
+  authBtnText: {
+    ...type.subheadline,
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: -0.1,
+  },
   askCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -565,8 +590,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  askTitle: { ...type.subheadline },
-  askBody: { ...type.caption1, marginTop: 2 },
+  askTitle: {
+    ...type.subheadline,
+    fontSize: 14.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+  },
+  askBody: {
+    ...type.caption1,
+    fontSize: 12,
+    fontWeight: '300',
+    marginTop: 2,
+  },
   actions: { flexDirection: 'row', gap: space.sm, marginBottom: space.md },
   acrossHint: { ...type.caption1, marginBottom: space.md, marginLeft: 2 },
   midRow: { flexDirection: 'row', gap: space.sm, marginBottom: space.xxl },
@@ -579,10 +614,12 @@ const styles = StyleSheet.create({
   },
   midMuted: { ...type.caption1 },
   midValue: { ...type.callout },
-  midLink: { ...type.footnote, fontWeight: '700', marginTop: 2 },
+  midLink: { ...type.footnote, fontWeight: '500', marginTop: 2 },
   sectionTitle: {
     ...type.footnote,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: '500',
+    letterSpacing: 0.1,
     marginBottom: space.sm,
     marginLeft: 2,
   },
@@ -604,9 +641,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tripAvatarText: { ...type.callout },
-  tripName: { ...type.subheadline },
-  apyText: { ...type.caption1, fontWeight: '600', marginTop: 2 },
-  tripAmount: { ...type.headline },
+  tripName: { ...type.subheadline, fontSize: 15, fontWeight: '500', letterSpacing: -0.1 },
+  apyText: { ...type.caption1, fontWeight: '400', marginTop: 2 },
+  tripAmount: { ...type.headline, fontSize: 16, fontWeight: '600', letterSpacing: -0.2 },
   filterRow: { gap: space.sm, paddingBottom: space.md },
   filterChip: {
     flexDirection: 'row',
@@ -616,7 +653,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 100,
   },
-  filterText: { ...type.footnote, fontWeight: '700' },
+  filterText: { ...type.footnote, fontSize: 12.5, fontWeight: '500', letterSpacing: -0.1 },
   spendRow: {
     flexDirection: 'row',
     alignItems: 'center',

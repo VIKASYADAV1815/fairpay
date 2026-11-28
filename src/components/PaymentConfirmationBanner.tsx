@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/store/theme';
 import { formatMoney } from '@/lib/currency';
 import { space, type, radius } from '@/theme/tokens';
-import type { PaymentConfirmation } from '@/store/notifications';
+import type { PendingConfirmation as PaymentConfirmation } from '@/store/trips';
 
 type Props = {
   notification: PaymentConfirmation;
@@ -31,7 +31,7 @@ export function PaymentConfirmationBanner({
         </View>
         <View style={styles.textBlock}>
           <Text style={[styles.title, { color: c.accentInk }]}>
-            {notification.memberName} marked payment
+            {notification.memberName} says they paid you
           </Text>
           <Text style={[styles.subtitle, { color: c.accentInk }]}>
             {formatMoney(notification.amount, currency)} for {notification.expenseTitle}

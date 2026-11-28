@@ -93,15 +93,14 @@ export default function QuestionsScreen() {
       if (session?.user?.id) {
         try {
           await supabase
-            .from('users')
+            .from('profiles')
             .update({
-              onboarding_data: {
+              onboarding: {
                 completed: true,
                 use_case: useCase,
                 frequency: frequency,
                 completed_at: new Date().toISOString(),
               },
-              updated_at: new Date().toISOString(),
             })
             .eq('id', session.user.id);
         } catch {
@@ -175,7 +174,7 @@ export default function QuestionsScreen() {
           ) : (
             <View style={{ width: 36 }} />
           )}
-          <FairpayLogo width={105} />
+          <FairpayLogo width={145} />
           <Pressable onPress={() => completeOnboardingFlow(true)} hitSlop={12} style={styles.skipBtn}>
             <Text style={[styles.skipTxt, { color: c.textTertiary }]}>Skip</Text>
           </Pressable>

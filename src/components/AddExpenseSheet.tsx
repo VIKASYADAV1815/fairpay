@@ -16,32 +16,35 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { SoftCard } from '@/components/SoftCard';
 import { PrimaryButton } from '@/components/PrimaryButton';
-import type { Member } from '@/store/trips';
+import type { Member, NewExpenseInput } from '@/store/trips';
 import { useColors } from '@/store/theme';
-import { useProStore } from '@/store/pro';
-import { scanReceiptToExpense } from '@/lib/ai/receipt';
+import { isAiScanEnabled, scanReceiptToExpense } from '@/lib/ai/receipt';
+import { CurrencyPickerSheet } from '@/components/CurrencyPickerSheet';
+import {
+  currencySymbol as symbolFor,
+  formatMoney,
+  roundMoney,
+  splitEvenly,
+  type CurrencyCode,
+} from '@/lib/currency';
+import { getFxRate } from '@/lib/fx';
 import { radius, space, type } from '@/theme/tokens';
-import { router } from 'expo-router';
 
 type Props = {
   visible: boolean;
   members: Member[];
-  /** Currency symbol for the amount field (₹ $ € …) */
+  /** @deprecated derived from groupCurrency */
   currencySymbol?: string;
+  /** The group's home currency (balances are kept in this) */
+  groupCurrency: CurrencyCode;
+  /** Pre-select "who paid" (usually me) */
+  defaultPayerId?: string;
   /** Trip ID for sending WhatsApp notifications */
   tripId?: string;
   /** Trip name for notification message */
   tripName?: string;
   onClose: () => void;
-  onAdd: (data: {
-    title: string;
-    amount: number;
-    paidById: string;
-    splits: import('@/store/trips').ExpenseSplit[];
-    recurring?: boolean;
-    tag?: string;
-    receiptUri?: string;
-  }) => void;
+  onAdd: (data: NewExpenseInput) => void;
 };
 
 const TAG_IDEAS = ['Travel', 'Food', 'Rent', 'Office', 'Fun', 'Utilities'];
@@ -49,16 +52,18 @@ const TAG_IDEAS = ['Travel', 'Food', 'Rent', 'Office', 'Fun', 'Utilities'];
 export function AddExpenseSheet({
   visible,
   members,
-  currencySymbol = '₹',
-  tripId,
-  tripName,
+  groupCurrency,
+  defaultPayerId,
   onClose,
   onAdd,
 }: Props) {
   const c = useColors();
-  const isPro = useProStore((s) => s.isPro);
-  const isTripUnlocked = useProStore((s) => s.isTripUnlocked);
-  const hasAccess = isPro || (tripId ? isTripUnlocked(tripId) : false);
+  const [currency, setCurrency] = useState<CurrencyCode>(groupCurrency);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [fxText, setFxText] = useState('');
+  const [fxLoading, setFxLoading] = useState(false);
+  const currencySymbol = symbolFor(currency);
+  const foreign = currency !== groupCurrency;
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [tag, setTag] = useState('');
@@ -66,20 +71,43 @@ export function AddExpenseSheet({
   const [splitIds, setSplitIds] = useState<string[]>(members.map((m) => m.id));
   const [splitMode, setSplitMode] = useState<'equal' | 'custom'>('equal');
   const [customSplits, setCustomSplits] = useState<Record<string, number>>({});
-  const [recurring, setRecurring] = useState(false);
   const [receiptUri, setReceiptUri] = useState<string | undefined>();
   const [aiBusy, setAiBusy] = useState(false);
   const titleRef = useRef<any>(null);
 
   useEffect(() => {
     if (!visible) return;
-    setPaidById(members[0]?.id ?? '');
+    setPaidById(
+      defaultPayerId && members.some((m) => m.id === defaultPayerId) ? defaultPayerId : members[0]?.id ?? '',
+    );
     setSplitIds(members.map((m) => m.id));
+    setCurrency(groupCurrency);
+    setFxText('');
     setSplitMode('equal');
     setCustomSplits({});
     const t = setTimeout(() => titleRef.current?.focus?.(), 350);
     return () => clearTimeout(t);
-  }, [visible, members]);
+  }, [visible, members, groupCurrency, defaultPayerId]);
+
+  // Fetch today's rate when the bill is in another currency
+  useEffect(() => {
+    if (!visible || !foreign) return;
+    let alive = true;
+    setFxLoading(true);
+    getFxRate(currency, groupCurrency)
+      .then((r) => {
+        if (alive && r) setFxText(String(Number(r.toPrecision(6))));
+      })
+      .finally(() => {
+        if (alive) setFxLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [visible, currency, groupCurrency, foreign]);
+
+  const fxRate = foreign ? Number(fxText.replace(',', '.')) : 1;
+  const fxOk = !foreign || (Number.isFinite(fxRate) && fxRate > 0);
 
   const parsed = useMemo(() => Number(amount.replace(/,/g, '')), [amount]);
   
@@ -92,7 +120,8 @@ export function AddExpenseSheet({
     title.trim().length > 0 &&
     Number.isFinite(parsed) &&
     parsed > 0 &&
-    !!paidById &&
+ !!paidById &&
+    fxOk &&
     (splitMode === 'equal' 
       ? splitIds.length > 0 
       : Math.abs(customTotal - parsed) < 0.01); // Allow 1 cent rounding error
@@ -119,13 +148,6 @@ export function AddExpenseSheet({
   };
 
   const scanWithAi = async () => {
-    if (!hasAccess) {
-      Alert.alert('AI Receipt Scanner', 'Scan bills with a ₹49 Trip Pass or Fairpay Pro.', [
-        { text: 'Not now', style: 'cancel' },
-        { text: 'View Options', onPress: () => router.push({ pathname: '/pro', params: { tripId } }) },
-      ]);
-      return;
-    }
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
       Alert.alert('Photos needed', 'Allow photo access to scan receipts.');
@@ -156,48 +178,32 @@ export function AddExpenseSheet({
 
   const handleSave = () => {
     if (!canSave) return;
-    
-    // Build ExpenseSplit array with per-person amounts and isPaid tracking
-    const splits: import('@/store/trips').ExpenseSplit[] = [];
-    
+    let splits: { memberId: string; amount: number }[];
     if (splitMode === 'equal') {
-      const share = parsed / splitIds.length;
-      splitIds.forEach((id) => {
-        splits.push({
-          memberId: id,
-          amount: share,
-          isPaid: id === paidById, // Payer is auto-paid
-          paidAt: id === paidById ? new Date().toISOString() : undefined,
-        });
-      });
+      // keep member order stable so the extra paisa/cent goes to the same people
+      const ordered = members.filter((m) => splitIds.includes(m.id)).map((m) => m.id);
+      const shares = splitEvenly(parsed, ordered.length, currency);
+      splits = ordered.map((id, i) => ({ memberId: id, amount: shares[i] }));
     } else {
-      // Custom split mode
-      Object.entries(customSplits).forEach(([id, amount]) => {
-        if (amount > 0) {
-          splits.push({
-            memberId: id,
-            amount,
-            isPaid: id === paidById,
-            paidAt: id === paidById ? new Date().toISOString() : undefined,
-          });
-        }
-      });
+      splits = Object.entries(customSplits)
+        .filter(([, v]) => v > 0)
+        .map(([id, v]) => ({ memberId: id, amount: roundMoney(v, currency) }));
     }
-    
+
     onAdd({
       title: title.trim(),
-      amount: parsed,
+      amount: roundMoney(parsed, currency),
+      currency,
+      fxRate: foreign ? fxRate : 1,
       paidById,
       splits,
-      recurring,
       tag: tag.trim() || undefined,
       receiptUri,
     });
-    
+
     setTitle('');
     setAmount('');
     setTag('');
-    setRecurring(false);
     setReceiptUri(undefined);
     setSplitMode('equal');
     setCustomSplits({});
@@ -241,6 +247,14 @@ export function AddExpenseSheet({
             Amount
           </Text>
           <SoftCard tone="white" style={styles.amountCard}>
+            <Pressable
+              onPress={() => setPickerOpen(true)}
+              hitSlop={8}
+              style={[styles.curBtn, { backgroundColor: c.fill }]}
+            >
+              <Text style={[styles.curBtnText, { color: c.text }]}>{currency}</Text>
+              <Ionicons name="chevron-down" size={14} color={c.textSecondary} />
+            </Pressable>
             <Text style={[styles.rupee, { color: c.text }]}>{currencySymbol}</Text>
             <TextInput
               value={amount}
@@ -252,6 +266,27 @@ export function AddExpenseSheet({
               selectionColor={c.accent}
             />
           </SoftCard>
+
+          {foreign ? (
+            <SoftCard tone="white" style={[styles.inputCard, styles.fxRow]}>
+              <Text style={[styles.fxLabel, { color: c.textSecondary }]}>1 {currency} =</Text>
+              <TextInput
+                value={fxText}
+                onChangeText={setFxText}
+                placeholder={fxLoading ? 'Getting rate…' : 'rate'}
+                placeholderTextColor={c.textTertiary}
+                keyboardType="decimal-pad"
+                style={[styles.fxInput, { color: c.text }]}
+                selectionColor={c.accent}
+              />
+              <Text style={[styles.fxLabel, { color: c.textSecondary }]}>{groupCurrency}</Text>
+              {Number.isFinite(parsed) && parsed > 0 && fxOk ? (
+                <Text style={[styles.fxTotal, { color: c.text }]}>
+                  ≈ {formatMoney(parsed * fxRate, groupCurrency)}
+                </Text>
+              ) : null}
+            </SoftCard>
+          ) : null}
 
           <Text style={[styles.sectionLabel, { color: c.textSecondary, marginTop: space.xl }]}>
             Tag (optional)
@@ -285,26 +320,6 @@ export function AddExpenseSheet({
           </View>
 
           <Pressable
-            onPress={() => setRecurring((v) => !v)}
-            style={[
-              styles.recurRow,
-              { backgroundColor: recurring ? c.accentSoft : c.card },
-            ]}
-          >
-            <Ionicons
-              name={recurring ? 'checkmark-circle' : 'ellipse-outline'}
-              size={22}
-              color={recurring ? c.green : c.textSecondary}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.recurTitle, { color: c.text }]}>Mark as recurring</Text>
-              <Text style={[styles.recurBody, { color: c.textSecondary }]}>
-                Useful for rent, wifi, subscriptions — your call
-              </Text>
-            </View>
-          </Pressable>
-
-          <Pressable
             onPress={pickReceipt}
             style={[styles.recurRow, { backgroundColor: c.card }]}
           >
@@ -324,6 +339,7 @@ export function AddExpenseSheet({
             )}
           </Pressable>
 
+          {isAiScanEnabled() ? (
           <Pressable
             onPress={scanWithAi}
             disabled={aiBusy}
@@ -335,11 +351,12 @@ export function AddExpenseSheet({
                 {aiBusy ? 'Scanning…' : 'Scan with AI'}
               </Text>
               <Text style={[styles.recurBody, { color: c.accentInk, opacity: 0.75 }]}>
-                Pro · autofill title & amount from a bill
+                Autofill title & amount from a bill photo
               </Text>
             </View>
             <Ionicons name="arrow-forward" size={18} color={c.accentInk} />
           </Pressable>
+          ) : null}
           {receiptUri ? (
             <Pressable onPress={() => setReceiptUri(undefined)} style={{ marginTop: space.sm }}>
               <Text style={{ color: c.danger, ...type.caption1, fontWeight: '700' }}>
@@ -395,9 +412,9 @@ export function AddExpenseSheet({
                   onPress={() => {
                     setSplitMode('custom');
                     // Initialize custom splits with equal amounts
-                    const each = parsed / members.length || 0;
+                    const shares = splitEvenly(parsed || 0, members.length, currency);
                     const init: Record<string, number> = {};
-                    members.forEach(m => init[m.id] = each);
+                    members.forEach((m, i) => (init[m.id] = shares[i] ?? 0));
                     setCustomSplits(init);
                   }}
                   style={[
@@ -476,7 +493,13 @@ export function AddExpenseSheet({
             </SoftCard>
           )}
         </ScrollView>
-
+        <CurrencyPickerSheet
+          visible={pickerOpen}
+          value={currency}
+          title="Paid in"
+          onClose={() => setPickerOpen(false)}
+          onPick={setCurrency}
+        />
         <View style={styles.footer}>
           <PrimaryButton
             label="Save expense"
@@ -492,6 +515,20 @@ export function AddExpenseSheet({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  curBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 100,
+    marginRight: 8,
+  },
+  curBtnText: { fontSize: 13, fontWeight: '700' },
+  fxRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: space.sm },
+  fxLabel: { fontSize: 14 },
+  fxInput: { fontSize: 16, fontWeight: '600', minWidth: 70, paddingVertical: space.sm },
+  fxTotal: { fontSize: 14, fontWeight: '600', marginLeft: 'auto' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -501,26 +538,31 @@ const styles = StyleSheet.create({
     paddingBottom: space.md,
   },
   iconBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...type.headline },
+  headerTitle: { fontSize: 16, fontWeight: '500', letterSpacing: -0.2 },
   body: { paddingHorizontal: space.xl, paddingBottom: space.lg },
   sectionLabel: {
     ...type.footnote,
+    fontSize: 12.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
     marginBottom: space.sm,
     marginLeft: 4,
   },
   inputCard: { paddingVertical: 4, paddingHorizontal: space.lg },
-  input: { ...type.title2, paddingVertical: space.lg },
-  tagInput: { ...type.callout, paddingVertical: space.lg },
+  input: { fontSize: 18, fontWeight: '400', letterSpacing: -0.2, paddingVertical: space.md },
+  tagInput: { fontSize: 15, fontWeight: '400', letterSpacing: -0.1, paddingVertical: space.md },
   amountCard: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: space.lg,
   },
-  rupee: { ...type.title1, marginRight: 4 },
+  rupee: { fontSize: 26, fontWeight: '300', marginRight: 4 },
   amountInput: {
-    ...type.title1,
+    fontSize: 26,
+    fontWeight: '300',
+    letterSpacing: -0.4,
     flex: 1,
-    paddingVertical: space.lg,
+    paddingVertical: space.md,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: {
@@ -528,7 +570,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: radius.pill,
   },
-  chipText: { ...type.footnote, fontWeight: '700' },
+  chipText: { fontSize: 12.5, fontWeight: '500', letterSpacing: -0.1 },
   recurRow: {
     marginTop: space.xl,
     flexDirection: 'row',
@@ -553,7 +595,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     alignItems: 'center',
   },
-  splitModeText: { ...type.footnote, fontWeight: '700' },
+  splitModeText: { fontSize: 13, fontWeight: '500', letterSpacing: -0.1 },
   customSplitRow: {
     flexDirection: 'row',
     alignItems: 'center',

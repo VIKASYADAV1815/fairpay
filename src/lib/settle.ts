@@ -1,4 +1,4 @@
-import type { Expense, Member } from '@/store/trips';
+import type { Expense, Member, PaidTransfer } from '@/store/trips';
 import { memberPayMethod } from '@/store/trips';
 import type { PaymentMethod } from '@/lib/payments';
 
@@ -7,7 +7,8 @@ export type Balance = {
   name: string;
   upiId?: string;
   payMethod?: PaymentMethod;
-  net: number; // positive = owed money, negative = owes
+  /** in the group currency; positive = is owed money, negative = owes */
+  net: number;
 };
 
 export type Transfer = {
@@ -20,21 +21,43 @@ export type Transfer = {
   amount: number;
 };
 
-/** Net balance per member from expenses */
-export function computeBalances(members: Member[], expenses: Expense[]): Balance[] {
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Amount of an expense (or a share of it) in the group currency */
+export function inGroupCurrency(amount: number, e: Pick<Expense, 'fxRate'>): number {
+  return amount * (e.fxRate && e.fxRate > 0 ? e.fxRate : 1);
+}
+
+/**
+ * Net balance per member in the group currency.
+ *  - payer is credited the full expense, each person is debited their share
+ *  - a share marked "paid" (confirmed) is settled between debtor and payer
+ *  - a recorded settle-up moves money from → to
+ */
+export function computeBalances(
+  members: Member[],
+  expenses: Expense[],
+  transfers: PaidTransfer[] = [],
+): Balance[] {
   const map = new Map<string, number>();
   members.forEach((m) => map.set(m.id, 0));
+  const add = (id: string, v: number) => map.set(id, (map.get(id) ?? 0) + v);
 
   for (const e of expenses) {
-    if (!e.splits || !e.splits.length) continue;
-    
-    // Payer gets credited the full amount
-    map.set(e.paidById, (map.get(e.paidById) ?? 0) + e.amount);
-    
-    // Deduct each person's share
-    for (const split of e.splits) {
-      map.set(split.memberId, (map.get(split.memberId) ?? 0) - split.amount);
+    if (!e.splits?.length) continue;
+    add(e.paidById, inGroupCurrency(e.amount, e));
+    for (const s of e.splits) {
+      const share = inGroupCurrency(s.amount, e);
+      add(s.memberId, -share);
+      if (s.isPaid && s.memberId !== e.paidById) {
+        add(s.memberId, share);
+        add(e.paidById, -share);
+      }
     }
+  }
+  for (const t of transfers) {
+    add(t.fromId, t.amount);
+    add(t.toId, -t.amount);
   }
 
   return members.map((m) => ({
@@ -42,11 +65,11 @@ export function computeBalances(members: Member[], expenses: Expense[]): Balance
     name: m.name,
     upiId: m.upiId,
     payMethod: memberPayMethod(m),
-    net: Math.round((map.get(m.id) ?? 0) * 100) / 100,
+    net: r2(map.get(m.id) ?? 0),
   }));
 }
 
-/** Minimize transfers: greedy match debtors → creditors */
+/** Fewest payments that settle everyone: greedy largest debtor → largest creditor */
 export function minimizeTransfers(balances: Balance[]): Transfer[] {
   const debtors = balances
     .filter((b) => b.net < -0.009)
@@ -60,11 +83,10 @@ export function minimizeTransfers(balances: Balance[]): Transfer[] {
   const transfers: Transfer[] = [];
   let i = 0;
   let j = 0;
-
   while (i < debtors.length && j < creditors.length) {
     const d = debtors[i];
     const c = creditors[j];
-    const amount = Math.round(Math.min(d.net, c.net) * 100) / 100;
+    const amount = r2(Math.min(d.net, c.net));
     if (amount > 0) {
       transfers.push({
         fromId: d.memberId,
@@ -76,11 +98,10 @@ export function minimizeTransfers(balances: Balance[]): Transfer[] {
         amount,
       });
     }
-    d.net -= amount;
-    c.net -= amount;
+    d.net = r2(d.net - amount);
+    c.net = r2(c.net - amount);
     if (d.net < 0.01) i += 1;
     if (c.net < 0.01) j += 1;
   }
-
   return transfers;
 }

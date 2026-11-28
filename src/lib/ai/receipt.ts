@@ -1,12 +1,12 @@
 /**
- * AI Receipt Scanner — Gemini 2.5 Flash Vision
- * Parses receipts/bills to autofill expense title, amount, and items.
+ * AI receipt scan → title + amount.
+ * The Gemini key lives on the server (Supabase Edge Function
+ * `scan-receipt`), never inside the app. Off until you deploy it and set
+ * EXPO_PUBLIC_AI_SCAN=1.
  */
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 
-export type LineItem = {
-  name: string;
-  amount: number;
-};
+export type LineItem = { name: string; amount: number };
 
 export type ReceiptDraft = {
   title: string;
@@ -17,114 +17,35 @@ export type ReceiptDraft = {
   lineItems?: LineItem[];
 };
 
-export type ScanResult =
-  | { ok: true; draft: ReceiptDraft }
-  | { ok: false; reason: string };
+export type ScanResult = { ok: true; draft: ReceiptDraft } | { ok: false; reason: string };
 
-/**
- * Scan receipt image using Gemini Vision API
- */
-export async function scanReceiptToExpense(
-  imageUri: string,
-  base64Data?: string,
-): Promise<ScanResult> {
-  const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
-
-  // 1. If Gemini API key is available and we have base64 data, use real Vision API
-  if (apiKey && base64Data) {
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-
-      const prompt = `Analyze this receipt or bill image. Return ONLY a valid JSON object without markdown fences or extra text with these exact fields:
-{
-  "title": "short descriptive name of merchant or restaurant",
-  "amount": total_numeric_amount_only,
-  "currencyHint": "INR or USD or EUR etc",
-  "tip": optional_tip_number_or_0,
-  "confidence": number between 0.8 and 1.0,
-  "lineItems": [
-    { "name": "item description", "amount": item_numeric_amount }
-  ]
-}`;
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                {
-                  inline_data: {
-                    mime_type: 'image/jpeg',
-                    data: base64Data,
-                  },
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.warn('Gemini API error, falling back to simulated parser:', errorText);
-        return fallbackSimulation(imageUri);
-      }
-
-      const result = await response.json();
-      const textContent =
-        result?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-
-      const cleaned = textContent.replace(/```json\n?|```/g, '').trim();
-      const parsed = JSON.parse(cleaned);
-
-      if (parsed.amount && Number(parsed.amount) > 0) {
-        return {
-          ok: true,
-          draft: {
-            title: String(parsed.title || 'Scanned Bill'),
-            amount: Math.round(Number(parsed.amount) * 100) / 100,
-            currencyHint: parsed.currencyHint || 'INR',
-            tip: parsed.tip ? Number(parsed.tip) : undefined,
-            confidence: parsed.confidence || 0.95,
-            lineItems: Array.isArray(parsed.lineItems) ? parsed.lineItems : undefined,
-          },
-        };
-      }
-    } catch (error: any) {
-      console.warn('Gemini Vision processing error:', error);
-      // Fallback gracefully
-      return fallbackSimulation(imageUri);
-    }
-  }
-
-  // 2. Demo mode / Simulation if no key is set yet
-  return fallbackSimulation(imageUri);
+export function isAiScanEnabled(): boolean {
+  return Boolean(isSupabaseConfigured()) && process.env.EXPO_PUBLIC_AI_SCAN === '1';
 }
 
-function fallbackSimulation(imageUri: string): Promise<ScanResult> {
-  return new Promise((resolve) => {
-    // Simulate smart OCR parse with slight delay for realistic UX
-    setTimeout(() => {
-      resolve({
-        ok: true,
-        draft: {
-          title: 'Cafe & Dinner',
-          amount: 1450,
-          currencyHint: 'INR',
-          confidence: 0.94,
-          lineItems: [
-            { name: 'Pasta & Pizza', amount: 850 },
-            { name: 'Drinks & Beverages', amount: 600 },
-          ],
-        },
-      });
-    }, 900);
-  });
+export async function scanReceiptToExpense(_imageUri: string, base64Data?: string): Promise<ScanResult> {
+  if (!isAiScanEnabled()) return { ok: false, reason: 'AI scan is not available yet.' };
+  if (!base64Data) return { ok: false, reason: 'Could not read the photo. Try another one.' };
+  if (base64Data.length > 7_000_000) return { ok: false, reason: 'Photo is too large. Try a smaller one.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('scan-receipt', {
+      body: { image: base64Data, mime: 'image/jpeg' },
+    });
+    if (error) throw error;
+    const amount = Number(data?.amount);
+    if (!(amount > 0)) return { ok: false, reason: "Couldn't find a total on this bill." };
+    return {
+      ok: true,
+      draft: {
+        title: String(data.title || 'Bill').slice(0, 80),
+        amount: Math.round(amount * 100) / 100,
+        currencyHint: typeof data.currency === 'string' ? data.currency : undefined,
+        tip: data.tip ? Number(data.tip) : undefined,
+        confidence: Number(data.confidence) || 0.8,
+        lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined,
+      },
+    };
+  } catch (e: any) {
+    return { ok: false, reason: e?.message?.includes('limit') ? 'Daily scan limit reached.' : 'Scan failed. Enter it manually.' };
+  }
 }

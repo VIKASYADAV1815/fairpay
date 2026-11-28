@@ -13,12 +13,14 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MotiView } from 'moti';
+import { MemberAvatar } from '@/components/MemberAvatar';
 import { SoftCard } from '@/components/SoftCard';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import type { Member } from '@/store/trips';
 import { memberPayMethod } from '@/store/trips';
 import { useColors } from '@/store/theme';
-import { PAY_RAILS, formatPayLabel, type PayRail } from '@/lib/payments';
+import { PAY_RAILS, formatPayLabel, getPaymentRailsForCountry, type PayRail } from '@/lib/payments';
+import { deviceRegion } from '@/lib/locale';
 import { radius, space, type } from '@/theme/tokens';
 import { timing } from '@/theme/motion';
 
@@ -141,7 +143,7 @@ export function AddCrewSheet({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipRow}
           >
-            {PAY_RAILS.map((r) => {
+            {getPaymentRailsForCountry(deviceRegion()).map((r) => {
               const on = rail === r.rail;
               return (
                 <Pressable
@@ -192,11 +194,11 @@ export function AddCrewSheet({
                   transition={timing(320, i * 40)}
                 >
                   <SoftCard tone="white" style={styles.memberRow}>
-                    <View style={[styles.avatar, { backgroundColor: c.accent }]}>
-                      <Text style={[styles.avatarText, { color: c.accentInk }]}>
-                        {m.name.slice(0, 1).toUpperCase()}
-                      </Text>
-                    </View>
+                    <MemberAvatar
+                      name={m.name}
+                      avatarUri={m.avatar}
+                      size={36}
+                    />
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.memberName, { color: c.text }]}>{m.name}</Text>
                       <Text style={[styles.memberUpi, { color: c.textSecondary }]}>
@@ -270,16 +272,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitle: { ...type.headline },
+  headerTitle: { fontSize: 16, fontWeight: '500', letterSpacing: -0.2 },
   body: { paddingHorizontal: space.xl, paddingBottom: space.lg },
   sectionLabel: {
     ...type.footnote,
+    fontSize: 12.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
     marginBottom: space.sm,
     marginLeft: 4,
   },
   inputCard: { paddingVertical: 4, paddingHorizontal: space.lg },
-  input: { ...type.title1, paddingVertical: space.lg },
-  inputSmall: { ...type.title3, paddingVertical: space.lg },
+  input: { fontSize: 20, fontWeight: '300', letterSpacing: -0.3, paddingVertical: space.md },
+  inputSmall: { fontSize: 15, fontWeight: '400', letterSpacing: -0.1, paddingVertical: space.md },
   chipRow: { gap: space.sm, paddingBottom: space.sm },
   chip: {
     paddingHorizontal: 12,
@@ -316,5 +321,5 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   skip: { alignItems: 'center', paddingTop: space.md },
-  skipText: { ...type.footnote, fontWeight: '600' },
+  skipText: { fontSize: 13, fontWeight: '400', letterSpacing: -0.1 },
 });

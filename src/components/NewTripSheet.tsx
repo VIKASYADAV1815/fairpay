@@ -16,7 +16,8 @@ import { SoftCard } from '@/components/SoftCard';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { useColors } from '@/store/theme';
 import { useAuthStore } from '@/store/auth';
-import { CURRENCIES, type CurrencyCode } from '@/lib/currency';
+import { POPULAR_CURRENCIES, getCurrency, type CurrencyCode } from '@/lib/currency';
+import { CurrencyPickerSheet } from '@/components/CurrencyPickerSheet';
 import { radius, space, type } from '@/theme/tokens';
 import { enter } from '@/theme/motion';
 
@@ -37,6 +38,7 @@ export function NewTripSheet({ visible, onClose, onCreate }: Props) {
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>(preferredCurrency);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const inputRef = useRef<any>(null);
   const canCreate = name.trim().length > 0;
 
@@ -226,7 +228,9 @@ export function NewTripSheet({ visible, onClose, onCreate }: Props) {
                 Group currency
               </Text>
               <View style={styles.chips}>
-                {CURRENCIES.slice(0, 6).map((cur) => {
+                {Array.from(new Set<CurrencyCode>([currency, ...POPULAR_CURRENCIES.slice(0, 5)]))
+                  .map((code) => getCurrency(code))
+                  .map((cur) => {
                   const on = currency === cur.code;
                   return (
                     <Pressable
@@ -243,7 +247,20 @@ export function NewTripSheet({ visible, onClose, onCreate }: Props) {
                     </Pressable>
                   );
                 })}
+                <Pressable
+                  onPress={() => setPickerOpen(true)}
+                  style={[styles.chip, { backgroundColor: c.fillSecondary }]}
+                >
+                  <Text style={[styles.chipText, { color: c.text }]}>More…</Text>
+                </Pressable>
               </View>
+              <CurrencyPickerSheet
+                visible={pickerOpen}
+                value={currency}
+                title="Group currency"
+                onClose={() => setPickerOpen(false)}
+                onPick={setCurrency}
+              />
 
               <SoftCard tone="white" style={styles.hintCard}>
                 <View style={styles.hintRow}>
@@ -311,15 +328,15 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   inputCard: { paddingVertical: 4, paddingHorizontal: space.lg },
-  input: { ...type.title1, paddingVertical: space.lg },
-  purposeInput: { ...type.title3, paddingVertical: space.lg },
+  input: { fontSize: 22, fontWeight: '300', letterSpacing: -0.4, paddingVertical: space.md },
+  purposeInput: { fontSize: 16, fontWeight: '400', letterSpacing: -0.2, paddingVertical: space.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: {
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: radius.pill,
   },
-  chipText: { ...type.footnote, fontWeight: '700' },
+  chipText: { ...type.footnote, fontSize: 12.5, fontWeight: '500', letterSpacing: -0.1 },
   hintCard: { marginTop: space.xxl },
   hintRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   hintIcon: {

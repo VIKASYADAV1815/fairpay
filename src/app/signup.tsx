@@ -10,16 +10,28 @@ import {
   Platform,
   ScrollView,
   Modal,
+  Animated,
+  LayoutAnimation,
+  UIManager,
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { FairpayLogo } from '@/components/FairpayLogo';
 import { PrimaryButton } from '@/components/PrimaryButton';
+import { PaymentBrandLogo } from '@/components/PaymentBrandLogo';
+import { COUNTRY_CODES, detectDeviceCountry, type CountryCode } from '@/lib/countryCodes';
+import { getPaymentRailsForCountry, type PayRail } from '@/lib/payments';
 import { useColors, useThemeStore } from '@/store/theme';
 import { useAuthStore } from '@/store/auth';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { isAnonymousSession, loadProfile, startEmailUpgrade } from '@/lib/account';
+import { useTripStore } from '@/store/trips';
 import { space, radius } from '@/theme/tokens';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 type AuthMode = 'signup' | 'login';
 
@@ -28,19 +40,43 @@ export default function SignupScreen() {
   const c = useColors();
   const darkMode = useThemeStore((s) => s.darkMode);
 
+  // Default to Sign Up as requested
   const [mode, setMode] = useState<AuthMode>('signup');
   const [loading, setLoading] = useState(false);
+
+  // Animated sliding tab indicator
+  const [tabContainerWidth, setTabContainerWidth] = useState(0);
+  const [indicatorAnim] = useState(() => new Animated.Value(0)); // 0: signup, 1: login
 
   // Form State
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [selectedCountry, setSelectedCountry] = useState<CountryCode>(() => detectDeviceCountry());
+  const [countryPickerVisible, setCountryPickerVisible] = useState(false);
+  const [selectedRail, setSelectedRail] = useState<PayRail>(() => {
+    const rails = getPaymentRailsForCountry(detectDeviceCountry().code);
+    return rails[0]?.rail ?? 'phonepe';
+  });
+  const [upiId, setUpiId] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   // Forgot Password State
   const [forgotModalVisible, setForgotModalVisible] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
+
+  const switchMode = (newMode: AuthMode) => {
+    if (newMode === mode) return;
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setMode(newMode);
+    Animated.spring(indicatorAnim, {
+      toValue: newMode === 'signup' ? 0 : 1,
+      tension: 65,
+      friction: 11,
+      useNativeDriver: true,
+    }).start();
+  };
 
   const handleAuth = async () => {
     const cleanEmail = email.trim().toLowerCase();
@@ -60,28 +96,7 @@ export default function SignupScreen() {
     }
 
     if (!isSupabaseConfigured()) {
-      if (mode === 'login') {
-        const displayName = name.trim() || cleanEmail.split('@')[0];
-        useAuthStore.getState().setUser({
-          id: 'demo_user_local',
-          email: cleanEmail,
-          phone: '',
-          name: displayName,
-        });
-        useAuthStore.getState().setOnboardingDone(true);
-        useAuthStore.getState().setShowWelcomeModal(false);
-        router.replace('/');
-      } else {
-        router.push({
-          pathname: '/(auth)/verify',
-          params: {
-            email: cleanEmail,
-            type: 'signup',
-            isDemo: '1',
-            name: name.trim() || cleanEmail.split('@')[0],
-          },
-        });
-      }
+      Alert.alert('Not available', 'Accounts need an internet connection.');
       return;
     }
 
@@ -89,7 +104,22 @@ export default function SignupScreen() {
       setLoading(true);
 
       if (mode === 'login') {
-        // Direct Email + Password Login (Zero OTP friction)
+        // Logging into another account replaces this phone's guest account.
+        const guestGroups = useTripStore.getState().trips.length;
+        if ((await isAnonymousSession()) && guestGroups > 0) {
+          const go = await new Promise<boolean>((resolve) =>
+            Alert.alert(
+              'Switch account?',
+              `You have ${guestGroups} group${guestGroups === 1 ? '' : 's'} on this phone without an account. Logging in to a different account will hide them. To keep them, use "Sign up" instead — it saves this account with your email.`,
+              [
+                { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+                { text: 'Log in anyway', style: 'destructive', onPress: () => resolve(true) },
+              ],
+            ),
+          );
+          if (!go) return;
+          useTripStore.getState().reset();
+        }
         const { data: pwdData, error: pwdError } = await supabase.auth.signInWithPassword({
           email: cleanEmail,
           password,
@@ -98,38 +128,29 @@ export default function SignupScreen() {
         if (pwdError) throw pwdError;
 
         if (pwdData?.user && pwdData?.session) {
-          const { data: profile } = await supabase
-            .from('users')
-            .select('*')
-            .eq('id', pwdData.user.id)
-            .maybeSingle();
-
-          const isProfileComplete = Boolean(
-            profile &&
-            profile.name &&
-            profile.payment_methods &&
-            Array.isArray(profile.payment_methods) &&
-            profile.payment_methods.length > 0
-          );
+          const profile = await loadProfile(pwdData.user.id);
+          const isProfileComplete = !!profile?.complete;
 
           const resolvedName =
-            profile?.name ||
+            (profile?.name !== 'Friend' ? profile?.name : undefined) ||
             pwdData.user.user_metadata?.name ||
             cleanEmail.split('@')[0];
 
           useAuthStore.getState().setUser({
             id: pwdData.user.id,
             email: pwdData.user.email || cleanEmail,
-            phone: profile?.phone_number || '',
+            phone: profile?.phone || '',
             name: resolvedName,
-            paymentMethods: profile?.payment_methods || [],
+            avatar: profile?.avatar || pwdData.user.user_metadata?.avatar_url,
+            paymentMethods: profile?.paymentMethods || [],
           });
           useAuthStore.getState().setSession(pwdData.session);
           useAuthStore.getState().updateProfile({
             name: resolvedName,
             email: pwdData.user.email || cleanEmail,
-            phone: profile?.phone_number || '',
-            paymentMethods: profile?.payment_methods || [],
+            phone: profile?.phone || '',
+            avatar: profile?.avatar || pwdData.user.user_metadata?.avatar_url,
+            paymentMethods: profile?.paymentMethods || [],
           });
 
           if (isProfileComplete) {
@@ -145,11 +166,26 @@ export default function SignupScreen() {
       } else {
         // Sign Up with 8-digit OTP verification
         const userName = name.trim();
+        const cleanUpi = upiId.trim();
+
+        // Guest on this phone → attach email to the SAME account (groups kept)
+        if (await isAnonymousSession()) {
+          await startEmailUpgrade(cleanEmail, password, userName);
+          if (userName) useAuthStore.getState().updateProfile({ name: userName });
+          router.push({
+            pathname: '/(auth)/verify',
+            params: { email: cleanEmail, type: 'email_change', name: userName, upiId: cleanUpi },
+          });
+          return;
+        }
         const { error: signUpError } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
           options: {
-            data: { name: userName },
+            data: {
+              name: userName,
+              upi_id: cleanUpi || undefined,
+            },
             emailRedirectTo: undefined,
           },
         });
@@ -173,6 +209,7 @@ export default function SignupScreen() {
             email: cleanEmail,
             type: 'signup',
             name: userName,
+            upiId: cleanUpi,
           },
         });
       }
@@ -213,6 +250,15 @@ export default function SignupScreen() {
     router.replace('/');
   };
 
+  const tabBorder = 1;
+  const tabPadding = 3;
+  const tabWidth =
+    tabContainerWidth > 0
+      ? (tabContainerWidth - tabPadding * 2 - tabBorder * 2) / 2
+      : 0;
+  const availableRails = getPaymentRailsForCountry(selectedCountry.code);
+  const currentRail = availableRails.find((r) => r.rail === selectedRail) || availableRails[0];
+
   return (
     <KeyboardAvoidingView
       style={[styles.screen, { backgroundColor: c.bg }]}
@@ -229,12 +275,12 @@ export default function SignupScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Top Header */}
+        {/* Top Header with Prominent Brand Logo */}
         <View style={styles.topRow}>
-          <Pressable onPress={handleSkip} hitSlop={12} style={styles.closeBtn}>
+          <Pressable onPress={handleSkip} hitSlop={14} style={styles.closeBtn}>
             <Ionicons name="close" size={24} color={c.textSecondary} />
           </Pressable>
-          <FairpayLogo width={120} />
+          <FairpayLogo width={180} />
           <View style={{ width: 36 }} />
         </View>
 
@@ -248,24 +294,58 @@ export default function SignupScreen() {
           </Text>
         </View>
 
-        {/* Switcher Tabs: Sign Up vs Log In */}
-        <View style={[styles.tabsWrap, { backgroundColor: darkMode ? '#1C1C1E' : '#F2F2F7' }]}>
+        {/* Switcher Tabs: Sign Up first, then Log In */}
+        <View
+          style={[
+            styles.tabsWrap,
+            {
+              backgroundColor: darkMode ? '#2C2C2E' : '#F2F2F7',
+              borderColor: darkMode ? '#3A3A3C' : '#E5E5EA',
+              borderWidth: 1,
+            },
+          ]}
+          onLayout={(e) => setTabContainerWidth(e.nativeEvent.layout.width)}
+        >
+          {tabWidth > 0 && (
+            <Animated.View
+              style={[
+                styles.tabIndicator,
+                {
+                  width: tabWidth,
+                  backgroundColor: darkMode ? '#444448' : '#FFFFFF',
+                  borderColor: darkMode ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.04)',
+                  borderWidth: 1,
+                  shadowOpacity: darkMode ? 0.35 : 0.08,
+                  transform: [
+                    {
+                      translateX: indicatorAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, tabWidth],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            />
+          )}
+
           <Pressable
-            style={[
-              styles.tab,
-              mode === 'signup' && [styles.activeTab, { backgroundColor: darkMode ? '#2C2C2E' : '#FFFFFF' }],
-            ]}
-            onPress={() => setMode('signup')}
+            style={styles.tab}
+            onPress={() => switchMode('signup')}
+            hitSlop={4}
           >
             <Ionicons
               name="person-add-outline"
-              size={16}
+              size={15}
               color={mode === 'signup' ? c.text : c.textSecondary}
             />
             <Text
               style={[
                 styles.tabText,
-                { color: mode === 'signup' ? c.text : c.textSecondary },
+                {
+                  color: mode === 'signup' ? c.text : c.textSecondary,
+                  fontWeight: mode === 'signup' ? '500' : '400',
+                },
               ]}
             >
               Sign Up
@@ -273,21 +353,22 @@ export default function SignupScreen() {
           </Pressable>
 
           <Pressable
-            style={[
-              styles.tab,
-              mode === 'login' && [styles.activeTab, { backgroundColor: darkMode ? '#2C2C2E' : '#FFFFFF' }],
-            ]}
-            onPress={() => setMode('login')}
+            style={styles.tab}
+            onPress={() => switchMode('login')}
+            hitSlop={4}
           >
             <Ionicons
               name="log-in-outline"
-              size={16}
+              size={15}
               color={mode === 'login' ? c.text : c.textSecondary}
             />
             <Text
               style={[
                 styles.tabText,
-                { color: mode === 'login' ? c.text : c.textSecondary },
+                {
+                  color: mode === 'login' ? c.text : c.textSecondary,
+                  fontWeight: mode === 'login' ? '500' : '400',
+                },
               ]}
             >
               Log In
@@ -309,7 +390,8 @@ export default function SignupScreen() {
                 style={[
                   styles.input,
                   {
-                    backgroundColor: darkMode ? '#1C1C1E' : '#F5F5F7',
+                    backgroundColor: darkMode ? '#1C1C1E' : '#FFFFFF',
+                    borderColor: c.separator,
                     color: c.text,
                   },
                 ]}
@@ -330,7 +412,8 @@ export default function SignupScreen() {
               style={[
                 styles.input,
                 {
-                  backgroundColor: darkMode ? '#1C1C1E' : '#F5F5F7',
+                  backgroundColor: darkMode ? '#1C1C1E' : '#FFFFFF',
+                  borderColor: c.separator,
                   color: c.text,
                 },
               ]}
@@ -356,7 +439,8 @@ export default function SignupScreen() {
               style={[
                 styles.passwordRow,
                 {
-                  backgroundColor: darkMode ? '#1C1C1E' : '#F5F5F7',
+                  backgroundColor: darkMode ? '#1C1C1E' : '#FFFFFF',
+                  borderColor: c.separator,
                 },
               ]}
             >
@@ -382,18 +466,97 @@ export default function SignupScreen() {
             </View>
           </View>
 
+          {mode === 'signup' && (
+            <View style={{ marginTop: space.xs, marginBottom: space.xs }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <Text style={[styles.label, { color: c.textSecondary, marginBottom: 0 }]}>
+                  How you get paid
+                </Text>
+                {/* Country selector button */}
+                <Pressable
+                  onPress={() => setCountryPickerVisible(true)}
+                  style={[styles.countryBtn, { borderColor: c.separator, backgroundColor: darkMode ? '#1C1C1E' : '#F5F5F7' }]}
+                  hitSlop={8}
+                >
+                  <Text style={styles.countryFlag}>{selectedCountry.flag}</Text>
+                  <Text style={[styles.countryDial, { color: c.text }]}>{selectedCountry.dialCode}</Text>
+                  <Ionicons name="chevron-down" size={12} color={c.textSecondary} />
+                </Pressable>
+              </View>
+
+              <Text style={{ fontSize: 11.5, color: c.textTertiary, fontWeight: '300', marginBottom: 8, marginLeft: 2 }}>
+                Pick your preferred app & handle for 1-tap WhatsApp settlement.
+              </Text>
+
+              {/* Brand cards carousel with SVG logos */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
+              >
+                {availableRails.map((r) => {
+                  const on = selectedRail === r.rail;
+                  return (
+                    <Pressable
+                      key={r.rail}
+                      onPress={() => setSelectedRail(r.rail)}
+                      style={[
+                        styles.paymentRailCard,
+                        {
+                          backgroundColor: on ? (darkMode ? '#1E293B' : '#F0FDF4') : (darkMode ? '#1C1C1E' : '#FFFFFF'),
+                          borderColor: on ? c.accent : c.separator,
+                        },
+                      ]}
+                    >
+                      <PaymentBrandLogo brand={r.brand} size={22} />
+                      <Text
+                        style={[
+                          styles.paymentRailLabel,
+                          { color: on ? c.text : c.textSecondary, fontWeight: on ? '500' : '400' },
+                        ]}
+                      >
+                        {r.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Dynamic Handle / UPI input */}
+              <View style={[styles.inputWrap, { marginTop: space.sm }]}>
+                <TextInput
+                  value={upiId}
+                  onChangeText={setUpiId}
+                  placeholder={currentRail.placeholder}
+                  placeholderTextColor={c.textTertiary}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: darkMode ? '#1C1C1E' : '#FFFFFF',
+                      borderColor: c.separator,
+                      color: c.text,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+          )}
+
           <View style={{ marginTop: space.sm }}>
             <PrimaryButton
               label={loading ? 'Processing…' : mode === 'signup' ? 'Create Account' : 'Sign In'}
               variant="accent"
               disabled={loading}
+              labelStyle={styles.btnLabel}
               onPress={handleAuth}
             />
           </View>
 
           {/* Bottom Switcher Link */}
           <Pressable
-            onPress={() => setMode((m) => (m === 'signup' ? 'login' : 'signup'))}
+            onPress={() => switchMode(mode === 'signup' ? 'login' : 'signup')}
             style={styles.modeToggle}
           >
             <Text style={[styles.modeToggleText, { color: c.textSecondary }]}>
@@ -457,30 +620,87 @@ export default function SignupScreen() {
               style={[
                 styles.modalInput,
                 {
-                  backgroundColor: darkMode ? '#1C1C1E' : '#F5F5F7',
+                  backgroundColor: darkMode ? '#1C1C1E' : '#FFFFFF',
+                  borderColor: c.separator,
                   color: c.text,
                 },
               ]}
-              autoFocus
             />
 
-            <View style={{ marginTop: 20 }}>
+            <View style={{ marginTop: space.lg }}>
               <PrimaryButton
-                label={resetLoading ? 'Sending link…' : 'Send Reset Link'}
+                label={resetLoading ? 'Sending…' : 'Send Reset Link'}
                 variant="accent"
-                disabled={resetLoading || !resetEmail.trim()}
+                disabled={resetLoading}
+                labelStyle={styles.btnLabel}
                 onPress={handleForgotPassword}
               />
             </View>
           </View>
         </View>
       </Modal>
+
+      {/* Country Picker Modal */}
+      <Modal
+        visible={countryPickerVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCountryPickerVisible(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setCountryPickerVisible(false)}
+        >
+          <Pressable style={[styles.modalSheet, { backgroundColor: c.card }]} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: c.text }]}>Select Country</Text>
+              <Pressable onPress={() => setCountryPickerVisible(false)} hitSlop={10}>
+                <Ionicons name="close" size={24} color={c.textSecondary} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380 }}>
+              {COUNTRY_CODES.map((item) => {
+                const isSelected = selectedCountry.code === item.code;
+                return (
+                  <Pressable
+                    key={item.code}
+                    onPress={() => {
+                      setSelectedCountry(item);
+                      const countryRails = getPaymentRailsForCountry(item.code);
+                      if (countryRails.length > 0) {
+                        setSelectedRail(countryRails[0].rail);
+                      }
+                      setCountryPickerVisible(false);
+                    }}
+                    style={[
+                      styles.countryItem,
+                      {
+                        borderBottomColor: c.separator,
+                        backgroundColor: isSelected ? (darkMode ? '#1E293B' : '#F0FDF4') : 'transparent',
+                      },
+                    ]}
+                  >
+                    <Text style={styles.countryItemFlag}>{item.flag}</Text>
+                    <Text style={[styles.countryItemName, { color: c.text }]}>{item.name}</Text>
+                    <Text style={[styles.countryItemDial, { color: c.textSecondary }]}>{item.dialCode}</Text>
+                    {isSelected && (
+                      <Ionicons name="checkmark" size={18} color={c.accent} style={{ marginLeft: 8 }} />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: {
+    flex: 1,
+  },
   scrollContent: {
     paddingHorizontal: space.xl,
     flexGrow: 1,
@@ -489,12 +709,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: space.lg,
+    marginBottom: space.xxl,
   },
   closeBtn: {
     width: 36,
     height: 36,
-    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -505,22 +724,35 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 27,
     fontWeight: '300', // Apple SF Pro Display Light
-    letterSpacing: -0.7,
+    letterSpacing: -0.6,
     textAlign: 'center',
     marginBottom: 6,
   },
   subtitle: {
-    fontSize: 14,
-    fontWeight: '400',
+    fontSize: 13.5,
+    fontWeight: '300',
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: 19,
     letterSpacing: -0.1,
   },
   tabsWrap: {
+    position: 'relative',
     flexDirection: 'row',
     borderRadius: radius.md,
     padding: 3,
     marginBottom: space.xl,
+  },
+  tabIndicator: {
+    position: 'absolute',
+    top: 3,
+    bottom: 3,
+    left: 3,
+    borderRadius: radius.sm,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1.5 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
   },
   tab: {
     flex: 1,
@@ -530,17 +762,10 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 10,
     borderRadius: radius.sm,
-  },
-  activeTab: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1.5 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
+    zIndex: 1,
   },
   tabText: {
     fontSize: 13.5,
-    fontWeight: '500',
     letterSpacing: -0.1,
   },
   form: {
@@ -550,8 +775,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   label: {
-    fontSize: 12,
-    fontWeight: '500',
+    fontSize: 12.5,
+    fontWeight: '400',
     marginLeft: 2,
     letterSpacing: -0.1,
   },
@@ -564,20 +789,24 @@ const styles = StyleSheet.create({
   forgotLink: {
     fontSize: 12,
     fontWeight: '400',
+    letterSpacing: -0.1,
     textDecorationLine: 'underline',
   },
   input: {
     height: 50,
     borderRadius: radius.md,
+    borderWidth: 1.5,
     paddingHorizontal: space.md,
     fontSize: 15,
     fontWeight: '400',
+    letterSpacing: -0.1,
   },
   passwordRow: {
     flexDirection: 'row',
     alignItems: 'center',
     height: 50,
     borderRadius: radius.md,
+    borderWidth: 1.5,
     paddingHorizontal: space.md,
   },
   passwordInput: {
@@ -585,9 +814,15 @@ const styles = StyleSheet.create({
     height: '100%',
     fontSize: 15,
     fontWeight: '400',
+    letterSpacing: -0.1,
   },
   eyeBtn: {
     padding: 6,
+  },
+  btnLabel: {
+    fontSize: 15,
+    fontWeight: '500',
+    letterSpacing: -0.2,
   },
   modeToggle: {
     alignItems: 'center',
@@ -596,6 +831,7 @@ const styles = StyleSheet.create({
   modeToggleText: {
     fontSize: 13,
     fontWeight: '400',
+    letterSpacing: -0.1,
   },
   skipBtn: {
     alignItems: 'center',
@@ -605,6 +841,7 @@ const styles = StyleSheet.create({
   skipText: {
     fontSize: 13,
     fontWeight: '400',
+    letterSpacing: -0.1,
   },
   footer: {
     marginTop: 'auto',
@@ -616,6 +853,7 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     textAlign: 'center',
     lineHeight: 18,
+    letterSpacing: -0.1,
   },
   modalOverlay: {
     flex: 1,
@@ -635,21 +873,72 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   modalTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    letterSpacing: -0.2,
+    fontSize: 20,
+    fontWeight: '300',
+    letterSpacing: -0.4,
   },
   modalSubtitle: {
     fontSize: 13,
-    fontWeight: '400',
+    fontWeight: '300',
     lineHeight: 18,
     marginBottom: 16,
+    letterSpacing: -0.1,
   },
   modalInput: {
     height: 50,
     borderRadius: radius.md,
+    borderWidth: 1.5,
     paddingHorizontal: space.md,
     fontSize: 15,
     fontWeight: '400',
+    letterSpacing: -0.1,
+  },
+  countryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  countryFlag: { fontSize: 14 },
+  countryDial: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    letterSpacing: -0.1,
+  },
+  paymentRailCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  paymentRailLabel: {
+    fontSize: 12.5,
+    letterSpacing: -0.1,
+  },
+  countryItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+  },
+  countryItemFlag: { fontSize: 20, marginRight: 10 },
+  countryItemName: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+  },
+  countryItemDial: {
+    fontSize: 13,
+    fontWeight: '400',
+    letterSpacing: -0.1,
   },
 });

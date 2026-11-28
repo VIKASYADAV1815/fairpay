@@ -5,6 +5,9 @@ import { useColors } from '@/store/theme';
 import { SoftCard } from '@/components/SoftCard';
 import { EmptyWallet, CoinStack } from '@/assets/illustrations';
 import { space, type } from '@/theme/tokens';
+import { useAuthStore } from '@/store/auth';
+import { formatMoney } from '@/lib/currency';
+import { FadeIn } from '@/components/FadeIn';
 
 type EmptyStateType = 
   | 'no-expenses'
@@ -21,6 +24,8 @@ type Props = {
 
 export function EmptyState({ type, onAction, actionLabel }: Props) {
   const c = useColors();
+  const currency = useAuthStore((st) => st.preferredCurrency);
+  const m = (n: number) => formatMoney(n, currency);
 
   const config = {
     'no-expenses': {
@@ -28,9 +33,9 @@ export function EmptyState({ type, onAction, actionLabel }: Props) {
       title: 'No expenses yet',
       subtitle: 'Log your first shared expense to start tracking',
       examples: [
-        { icon: '🍕', title: 'Pizza dinner', amount: '₹800', people: '4 friends' },
-        { icon: '🚗', title: 'Uber ride', amount: '₹350', people: '3 people' },
-        { icon: '🏨', title: 'Hotel stay', amount: '₹4,500', people: '2 people' },
+        { icon: '🍕', title: 'Pizza dinner', amount: m(800), people: '4 friends' },
+        { icon: '🚗', title: 'Uber ride', amount: m(350), people: '3 people' },
+        { icon: '🏨', title: 'Hotel stay', amount: m(4500), people: '2 people' },
       ],
       action: actionLabel || 'Add First Expense',
     },
@@ -39,9 +44,9 @@ export function EmptyState({ type, onAction, actionLabel }: Props) {
       title: 'No groups yet',
       subtitle: 'Create a group to track shared expenses with friends',
       examples: [
-        { icon: '✈️', title: 'Weekend Trip', amount: '₹12,000', people: '5 friends' },
-        { icon: '🏠', title: 'Flatmates', amount: '₹8,000/mo', people: '3 people' },
-        { icon: '🎉', title: 'Party Fund', amount: '₹3,500', people: '8 people' },
+        { icon: '✈️', title: 'Weekend Trip', amount: m(12000), people: '5 friends' },
+        { icon: '🏠', title: 'Flatmates', amount: `${m(8000)}/mo`, people: '3 people' },
+        { icon: '🎉', title: 'Party Fund', amount: m(3500), people: '8 people' },
       ],
       action: actionLabel || 'Create First Group',
     },
@@ -79,11 +84,11 @@ export function EmptyState({ type, onAction, actionLabel }: Props) {
       {/* Custom 3D Illustration or Icon */}
       {type === 'no-groups' ? (
         <View style={styles.illustrationWrap}>
-          <EmptyWallet width={110} height={110} />
+          <EmptyWallet width={120} height={120} />
         </View>
       ) : type === 'no-expenses' ? (
         <View style={styles.illustrationWrap}>
-          <CoinStack width={100} height={100} />
+          <CoinStack width={120} height={120} />
         </View>
       ) : (
         <View style={[styles.iconCircle, { backgroundColor: c.fill }]}>
@@ -92,12 +97,15 @@ export function EmptyState({ type, onAction, actionLabel }: Props) {
       )}
 
       {/* Title & Subtitle */}
-      <Text style={[styles.title, { color: c.text }]}>{title}</Text>
+      <FadeIn delay={120}>
+        <Text style={[styles.title, { color: c.text }]}>{title}</Text>
+      </FadeIn>
       <Text style={[styles.subtitle, { color: c.textSecondary }]}>{subtitle}</Text>
 
       {/* Example Cards */}
       {examples.length > 0 && (
         <View style={styles.examples}>
+          <Text style={[styles.exampleCaption, { color: c.textTertiary }]}>EXAMPLES</Text>
           {examples.map((example, index) => (
             <SoftCard key={index} style={styles.exampleCard}>
               <View style={styles.exampleLeft}>
@@ -171,11 +179,17 @@ const styles = StyleSheet.create({
     gap: space.sm,
     marginBottom: space.xl,
   },
+  exampleCaption: {
+    ...type.caption1,
+    letterSpacing: 1,
+    textAlign: 'center',
+    marginBottom: 2,
+  },
   exampleCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    opacity: 0.5,
+    opacity: 0.6,
   },
   exampleLeft: {
     flexDirection: 'row',

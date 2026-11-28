@@ -63,6 +63,8 @@ const styles = StyleSheet.create({
   },
   label: {
     ...type.footnote,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
 });

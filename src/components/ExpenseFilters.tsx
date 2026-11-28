@@ -47,7 +47,7 @@ export function ExpenseFilters({ members, filters, onFiltersChange, currentUserI
     <View style={styles.container}>
       {/* Search Bar */}
       <View style={[styles.searchBar, { backgroundColor: c.fill, borderColor: c.separator }]}>
-        <Ionicons name="search-outline" size={20} color={c.textSecondary} />
+        <Ionicons name="search-outline" size={18} color={c.textSecondary} />
         <TextInput
           style={[styles.searchInput, { color: c.text }]}
           placeholder="Search expenses..."
@@ -55,10 +55,16 @@ export function ExpenseFilters({ members, filters, onFiltersChange, currentUserI
           value={filters.searchQuery}
           onChangeText={(text) => onFiltersChange({ ...filters, searchQuery: text })}
           returnKeyType="search"
+          autoCapitalize="none"
+          autoCorrect={false}
+          selectionColor={c.accent}
         />
         {filters.searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => onFiltersChange({ ...filters, searchQuery: '' })}>
-            <Ionicons name="close-circle" size={20} color={c.textSecondary} />
+          <TouchableOpacity
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => onFiltersChange({ ...filters, searchQuery: '' })}
+          >
+            <Ionicons name="close-circle" size={18} color={c.textSecondary} />
           </TouchableOpacity>
         )}
       </View>
@@ -210,69 +216,77 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    height: 44,
+    paddingHorizontal: 12,
     borderRadius: 12,
     borderWidth: 1,
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
-    paddingVertical: 4,
+    height: '100%',
+    fontSize: 14.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
   },
   filterToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 10,
+    height: 42,
     paddingHorizontal: 16,
     borderRadius: 12,
   },
   filterToggleText: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   badge: {
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 5,
   },
   badgeText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
   },
   filtersPanel: {
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
-    padding: 16,
-    gap: 16,
+    padding: 14,
+    gap: 14,
   },
   section: {
     gap: 8,
   },
   sectionLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.2,
+    fontSize: 12.5,
+    fontWeight: '500',
+    letterSpacing: 0.1,
   },
   chipRow: {
     flexDirection: 'row',
     gap: 8,
   },
   chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 100,
     borderWidth: 1,
-    marginRight: 8,
+    marginRight: 6,
   },
   chipText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   clearButton: {
     flexDirection: 'row',
@@ -282,7 +296,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   clearButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '400',
+    letterSpacing: -0.1,
   },
 });

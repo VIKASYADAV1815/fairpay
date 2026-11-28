@@ -16,7 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { SoftCard } from '@/components/SoftCard';
 import { PrimaryButton } from '@/components/PrimaryButton';
-import type { Member, Expense } from '@/store/trips';
+import type { Member, Expense, NewExpenseInput } from '@/store/trips';
+import { currencySymbol as symbolFor, roundMoney, splitEvenly } from '@/lib/currency';
 import { useColors } from '@/store/theme';
 import { radius, space, type } from '@/theme/tokens';
 
@@ -30,8 +31,7 @@ type Props = {
     title: string;
     amount: number;
     paidById: string;
-    splits: import('@/store/trips').ExpenseSplit[];
-    recurring?: boolean;
+    splits: NewExpenseInput['splits'];
     tag?: string;
     receiptUri?: string;
   }) => void;
@@ -44,12 +44,12 @@ export function EditExpenseSheet({
   visible,
   expense,
   members,
-  currencySymbol = '₹',
   onClose,
   onUpdate,
   onDelete,
 }: Props) {
   const c = useColors();
+  const currencySymbol = symbolFor(expense?.currency);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [tag, setTag] = useState('');
@@ -57,7 +57,6 @@ export function EditExpenseSheet({
   const [splitIds, setSplitIds] = useState<string[]>([]);
   const [splitMode, setSplitMode] = useState<'equal' | 'custom'>('equal');
   const [customSplits, setCustomSplits] = useState<Record<string, number>>({});
-  const [recurring, setRecurring] = useState(false);
   const [receiptUri, setReceiptUri] = useState<string | undefined>();
   const titleRef = useRef<any>(null);
 
@@ -68,7 +67,6 @@ export function EditExpenseSheet({
     setAmount(String(expense.amount));
     setTag(expense.tag || '');
     setPaidById(expense.paidById);
-    setRecurring(expense.recurring || false);
     setReceiptUri(expense.receiptUri);
     
     // Convert splits to splitIds and customSplits for UI
@@ -86,16 +84,6 @@ export function EditExpenseSheet({
         const custom: Record<string, number> = {};
         expense.splits.forEach(s => custom[s.memberId] = s.amount);
         setCustomSplits(custom);
-      } else {
-        setSplitMode('equal');
-        setCustomSplits({});
-      }
-    } else if (expense.splitAmongIds) {
-      // Legacy fallback
-      setSplitIds(expense.splitAmongIds || []);
-      if (expense.customSplitAmounts) {
-        setSplitMode('custom');
-        setCustomSplits(expense.customSplitAmounts);
       } else {
         setSplitMode('equal');
         setCustomSplits({});
@@ -146,40 +134,23 @@ export function EditExpenseSheet({
   const handleSave = () => {
     if (!canSave || !expense) return;
     
-    // Build ExpenseSplit array preserving isPaid status
-    const splits: import('@/store/trips').ExpenseSplit[] = [];
-    
+    // Store keeps payment progress for anyone whose share didn't change
+    let splits: { memberId: string; amount: number }[];
     if (splitMode === 'equal') {
-      const share = parsed / splitIds.length;
-      splitIds.forEach((id) => {
-        const oldSplit = expense.splits.find(s => s.memberId === id);
-        splits.push({
-          memberId: id,
-          amount: share,
-          isPaid: oldSplit?.isPaid || id === paidById, // Preserve payment status
-          paidAt: oldSplit?.paidAt,
-        });
-      });
+      const ordered = members.filter((m) => splitIds.includes(m.id)).map((m) => m.id);
+      const shares = splitEvenly(parsed, ordered.length, expense.currency);
+      splits = ordered.map((id, i) => ({ memberId: id, amount: shares[i] }));
     } else {
-      Object.entries(customSplits).forEach(([id, amount]) => {
-        if (amount > 0) {
-          const oldSplit = expense.splits.find(s => s.memberId === id);
-          splits.push({
-            memberId: id,
-            amount,
-            isPaid: oldSplit?.isPaid || id === paidById,
-            paidAt: oldSplit?.paidAt,
-          });
-        }
-      });
+      splits = Object.entries(customSplits)
+        .filter(([, v]) => v > 0)
+        .map(([id, v]) => ({ memberId: id, amount: roundMoney(v, expense.currency) }));
     }
-    
+
     onUpdate(expense.id, {
       title: title.trim(),
       amount: parsed,
       paidById,
       splits,
-      recurring,
       tag: tag.trim() || undefined,
       receiptUri,
     });
@@ -285,25 +256,6 @@ export function EditExpenseSheet({
             ))}
           </View>
 
-          <Pressable
-            onPress={() => setRecurring((v) => !v)}
-            style={[
-              styles.recurRow,
-              { backgroundColor: recurring ? c.accentSoft : c.card },
-            ]}
-          >
-            <Ionicons
-              name={recurring ? 'checkmark-circle' : 'ellipse-outline'}
-              size={22}
-              color={recurring ? c.green : c.textSecondary}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.recurTitle, { color: c.text }]}>Mark as recurring</Text>
-              <Text style={[styles.recurBody, { color: c.textSecondary }]}>
-                Useful for rent, wifi, subscriptions
-              </Text>
-            </View>
-          </Pressable>
 
           <Pressable
             onPress={pickReceipt}
@@ -479,26 +431,31 @@ const styles = StyleSheet.create({
     paddingBottom: space.md,
   },
   iconBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...type.headline },
+  headerTitle: { fontSize: 16, fontWeight: '500', letterSpacing: -0.2 },
   body: { paddingHorizontal: space.xl, paddingBottom: space.lg },
   sectionLabel: {
     ...type.footnote,
+    fontSize: 12.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
     marginBottom: space.sm,
     marginLeft: 4,
   },
   inputCard: { paddingVertical: 4, paddingHorizontal: space.lg },
-  input: { ...type.title2, paddingVertical: space.lg },
-  tagInput: { ...type.callout, paddingVertical: space.lg },
+  input: { fontSize: 18, fontWeight: '400', letterSpacing: -0.2, paddingVertical: space.md },
+  tagInput: { fontSize: 15, fontWeight: '400', letterSpacing: -0.1, paddingVertical: space.md },
   amountCard: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: space.lg,
   },
-  rupee: { ...type.title1, marginRight: 4 },
+  rupee: { fontSize: 26, fontWeight: '300', marginRight: 4 },
   amountInput: {
-    ...type.title1,
+    fontSize: 26,
+    fontWeight: '300',
+    letterSpacing: -0.4,
     flex: 1,
-    paddingVertical: space.lg,
+    paddingVertical: space.md,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: {
@@ -506,7 +463,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: radius.pill,
   },
-  chipText: { ...type.footnote, fontWeight: '700' },
+  chipText: { fontSize: 12.5, fontWeight: '500', letterSpacing: -0.1 },
   recurRow: {
     marginTop: space.xl,
     flexDirection: 'row',
@@ -530,7 +487,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     alignItems: 'center',
   },
-  splitModeText: { ...type.footnote, fontWeight: '700' },
+  splitModeText: { fontSize: 13, fontWeight: '500', letterSpacing: -0.1 },
   customSplitRow: {
     flexDirection: 'row',
     alignItems: 'center',

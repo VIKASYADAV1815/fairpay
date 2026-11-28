@@ -19,7 +19,6 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { FairpayLogo } from '@/components/FairpayLogo';
 import { useColors } from '@/store/theme';
-import { useAuthStore } from '@/store/auth';
 import { COUNTRY_CODES, type CountryCode } from '@/lib/countryCodes';
 
 export default function PhoneLoginScreen() {
@@ -53,19 +52,6 @@ export default function PhoneLoginScreen() {
             </Text>
           </View>
           <View style={{ width: '100%', gap: 12, marginBottom: 32 }}>
-            <PrimaryButton
-              label="Continue in Demo Mode"
-              variant="accent"
-              onPress={() => {
-                useAuthStore.getState().setUser({
-                  id: 'demo_user_local',
-                  email: 'demo@fairpay.local',
-                  phone: '+91 98765 43210',
-                  name: 'Vikas',
-                });
-                router.replace('/(auth)/name-setup');
-              }}
-            />
             <PrimaryButton
               label="Go Back"
               variant="black"
@@ -104,21 +90,9 @@ export default function PhoneLoginScreen() {
           error.message?.includes('gateway');
 
         if (isUnsupported) {
-          Alert.alert(
-            'SMS Provider Not Configured',
-            'Supabase requires a Twilio/SMS provider to deliver real SMS. Continuing in Development Mode with test code: 12345678',
-            [
-              {
-                text: 'Continue',
-                onPress: () => {
-                  router.push({
-                    pathname: '/(auth)/verify',
-                    params: { phone: fullPhone, isDemo: '1', type: 'sms' },
-                  });
-                },
-              },
-            ],
-          );
+          Alert.alert('Phone login unavailable', 'Please continue with your email instead.', [
+            { text: 'OK', onPress: () => router.replace('/signup') },
+          ]);
           return;
         }
 
@@ -132,22 +106,7 @@ export default function PhoneLoginScreen() {
       });
     } catch (error: any) {
       console.warn('OTP error:', error?.message || error);
-      Alert.alert(
-        'Phone Verification',
-        'SMS gateway not connected in Supabase. Continue in Test Mode with code 12345678?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Use Test Code',
-            onPress: () => {
-              router.push({
-                pathname: '/(auth)/verify',
-                params: { phone: fullPhone, isDemo: '1', type: 'sms' },
-              });
-            },
-          },
-        ],
-      );
+      Alert.alert('Could not send code', error?.message || 'Check the number and try again.');
     } finally {
       setLoading(false);
     }
@@ -162,7 +121,7 @@ export default function PhoneLoginScreen() {
 
       <View style={styles.content}>
         <View style={styles.header}>
-          <FairpayLogo width={148} />
+          <FairpayLogo width={185} />
           <Text style={[styles.title, { color: colors.text }]}>
             Welcome to Fairpay
           </Text>

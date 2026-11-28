@@ -18,7 +18,8 @@ import {
   PAYMENT_REMINDER_PRESETS,
   type OverdueExpenseItem,
 } from '@/store/reminders';
-import { sendBatchPaymentReminders } from '@/lib/settlePay';
+import { buildGroupReminderMessage, openWhatsAppWithMessage } from '@/lib/settlePay';
+import { remindUnpaid } from '@/lib/db/remote';
 import type { Member } from '@/store/trips';
 import { radius, space, type } from '@/theme/tokens';
 import { enter } from '@/theme/motion';
@@ -73,22 +74,25 @@ export function UnpaidNudgeBanner({
     if (unpaidMembers.length === 0) return;
     try {
       setIsSending(true);
-      await sendBatchPaymentReminders({
-        unpaidMembers,
-        payer,
-        expense: {
-          id: expense.id,
-          title: expense.title,
-          amount: expense.amount,
-        },
-        tripId,
-        tripName,
-        currency,
-      });
-      Alert.alert(
-        '✓ WhatsApp Opened',
-        `Reminders prepared for ${unpaidNames}. Tap send in WhatsApp to deliver.`,
-      );
+      // friends on the app: push notification from the server
+      const onApp = unpaidMembers.filter((m) => m.userId);
+      const offApp = unpaidMembers.filter((m) => !m.userId);
+      if (onApp.length) await remindUnpaid(expense.id).catch(() => {});
+      // friends not on the app: one message for the group chat
+      if (offApp.length) {
+        await openWhatsAppWithMessage(
+          buildGroupReminderMessage({
+            payerName: payer.name,
+            expenseTitle: expense.title,
+            tripName,
+            currency: expense.currency ?? currency,
+            unpaid: offApp.map((m) => ({ name: m.name, amount: m.splitAmount })),
+            method: (payer as Member).paymentMethods?.[0],
+          }),
+        );
+      } else {
+        Alert.alert('✓ Reminder sent', `${unpaidNames} got a notification.`);
+      }
     } catch (err: any) {
       console.warn('Failed to send reminder:', err);
       Alert.alert('Notice', 'Could not open WhatsApp.');

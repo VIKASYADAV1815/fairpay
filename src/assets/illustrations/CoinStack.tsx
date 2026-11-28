@@ -1,87 +1,95 @@
 /**
- * 3D Coin Stack Illustration
- * Used on Home screen to show balance visually
+ * Coin stack — clean 3D coins in the Fairpay lime/charcoal palette.
+ * Currency-neutral (no symbol), so it looks right in every country.
  */
-
 import React from 'react';
-import Svg, { Defs, LinearGradient, Stop, Ellipse, Path, G } from 'react-native-svg';
+import { View, StyleSheet } from 'react-native';
+import Svg, { Defs, LinearGradient, Stop, Ellipse, Path } from 'react-native-svg';
+import { Drop, Float, Twinkle } from './motion';
 
-interface CoinStackProps {
-  width?: number;
-  height?: number;
-  color?: string;
+type Props = { width?: number; height?: number; animated?: boolean };
+
+const RX = 34;
+const RY = 10;
+const H = 11;
+
+function Coin({ cx, cy, id, top = false }: { cx: number; cy: number; id: string; top?: boolean }) {
+  return (
+    <>
+      <Path
+        d={`M${cx - RX} ${cy} V${cy + H} A${RX} ${RY} 0 0 0 ${cx + RX} ${cy + H} V${cy} Z`}
+        fill={`url(#${id}-side)`}
+      />
+      {/* milled edge */}
+      <Path
+        d={`M${cx - RX} ${cy + H / 2} A${RX} ${RY} 0 0 0 ${cx + RX} ${cy + H / 2}`}
+        stroke="#6FA30F"
+        strokeOpacity={0.45}
+        strokeWidth={1}
+        fill="none"
+      />
+      <Ellipse cx={cx} cy={cy} rx={RX} ry={RY} fill={`url(#${id}-top)`} />
+      <Ellipse cx={cx} cy={cy} rx={RX - 7} ry={RY - 2.6} fill="none" stroke="#6FA30F" strokeOpacity={0.5} strokeWidth={1.2} />
+      {top ? <Ellipse cx={cx} cy={cy} rx={9} ry={2.8} fill="#6FA30F" fillOpacity={0.55} /> : null}
+    </>
+  );
 }
 
-export const CoinStack: React.FC<CoinStackProps> = ({ 
-  width = 120, 
-  height = 120,
-  color = '#FFD700' 
-}) => {
+function Defs_({ id }: { id: string }) {
   return (
-    <Svg width={width} height={height} viewBox="0 0 120 120" fill="none">
-      <Defs>
-        {/* Gold gradient for coins */}
-        <LinearGradient id="coinGold" x1="0%" y1="0%" x2="100%" y2="100%">
-          <Stop offset="0%" stopColor="#FFD700" stopOpacity="1" />
-          <Stop offset="50%" stopColor="#FFC700" stopOpacity="1" />
-          <Stop offset="100%" stopColor="#FFB700" stopOpacity="1" />
-        </LinearGradient>
-        
-        {/* Shine gradient */}
-        <LinearGradient id="coinShine" x1="0%" y1="0%" x2="100%" y2="0%">
-          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.3" />
-          <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.6" />
-          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.3" />
-        </LinearGradient>
-        
-        {/* Shadow gradient */}
-        <LinearGradient id="coinShadow" x1="0%" y1="0%" x2="0%" y2="100%">
-          <Stop offset="0%" stopColor="#000000" stopOpacity="0.2" />
-          <Stop offset="100%" stopColor="#000000" stopOpacity="0.4" />
-        </LinearGradient>
-      </Defs>
-      
-      <G>
-        {/* Shadow base */}
-        <Ellipse cx="60" cy="105" rx="40" ry="8" fill="url(#coinShadow)" opacity="0.3" />
-        
-        {/* Bottom coin */}
-        <Ellipse cx="60" cy="85" rx="35" ry="10" fill="url(#coinGold)" />
-        <Ellipse cx="60" cy="85" rx="30" ry="8" fill="url(#coinShine)" />
-        <Path 
-          d="M 25 85 Q 25 95, 60 95 Q 95 95, 95 85" 
-          fill="url(#coinShadow)" 
-          opacity="0.3"
-        />
-        
-        {/* Middle coin */}
-        <Ellipse cx="60" cy="70" rx="35" ry="10" fill="url(#coinGold)" />
-        <Ellipse cx="60" cy="70" rx="30" ry="8" fill="url(#coinShine)" />
-        <Path 
-          d="M 25 70 Q 25 80, 60 80 Q 95 80, 95 70" 
-          fill="url(#coinShadow)" 
-          opacity="0.3"
-        />
-        
-        {/* Top coin with Rupee symbol */}
-        <Ellipse cx="60" cy="55" rx="35" ry="10" fill="url(#coinGold)" />
-        <Ellipse cx="60" cy="55" rx="30" ry="8" fill="url(#coinShine)" />
-        
-        {/* Rupee symbol ₹ */}
-        <G transform="translate(48, 48)">
-          <Path
-            d="M 8 0 L 8 3 L 4 3 L 4 5 L 8 5 Q 12 5, 14 8 Q 16 11, 14 14 L 4 14 L 4 16 L 8 16 L 16 22 L 20 22 L 11 16 Q 16 16, 18 12 Q 20 8, 16 4 L 20 4 L 20 2 L 8 2 L 8 0 Z"
-            fill="#B8860B"
-            stroke="#8B6914"
-            strokeWidth="0.5"
-          />
-        </G>
-        
-        {/* Sparkle effects */}
-        <Path d="M 25 45 L 27 47 L 25 49 L 23 47 Z" fill="#FFE87C" opacity="0.8" />
-        <Path d="M 90 60 L 92 62 L 90 64 L 88 62 Z" fill="#FFE87C" opacity="0.8" />
-        <Path d="M 40 35 L 41 36 L 40 37 L 39 36 Z" fill="#FFFFFF" opacity="0.6" />
-      </G>
-    </Svg>
+    <Defs>
+      <LinearGradient id={`${id}-top`} x1="0" y1="0" x2="1" y2="1">
+        <Stop offset="0" stopColor="#E4FF8A" />
+        <Stop offset="1" stopColor="#B2FF24" />
+      </LinearGradient>
+      <LinearGradient id={`${id}-side`} x1="0" y1="0" x2="1" y2="0">
+        <Stop offset="0" stopColor="#8FD610" />
+        <Stop offset="0.5" stopColor="#A5EE1A" />
+        <Stop offset="1" stopColor="#6FA30F" />
+      </LinearGradient>
+    </Defs>
+  );
+}
+
+export const CoinStack: React.FC<Props> = ({ width = 120, height = 120, animated = true }) => {
+  const s = width / 120;
+  const Wrap: any = animated ? Float : View;
+  const FloatCoin: any = animated ? Drop : View;
+  const Spark: any = animated ? Twinkle : View;
+  return (
+    <View style={{ width, height }}>
+      {/* soft ground shadow + base stack */}
+      <Svg width={width} height={height} viewBox="0 0 120 120" style={StyleSheet.absoluteFill}>
+        <Defs_ id="cs" />
+        <Ellipse cx={60} cy={108} rx={38} ry={6} fill="#000" fillOpacity={0.14} />
+        <Coin cx={60} cy={88} id="cs" />
+        <Coin cx={60} cy={77} id="cs" />
+        <Coin cx={60} cy={66} id="cs" />
+      </Svg>
+
+      {/* top coin lands on the stack */}
+      <FloatCoin {...(animated ? { delay: 150, from: -34 * s } : {})} style={StyleSheet.absoluteFill}>
+        <Wrap {...(animated ? { delay: 900, distance: 2.5 * s } : {})} style={StyleSheet.absoluteFill}>
+          <Svg width={width} height={height} viewBox="0 0 120 120">
+            <Defs_ id="cs2" />
+            <Coin cx={60} cy={55} id="cs2" top />
+          </Svg>
+        </Wrap>
+      </FloatCoin>
+
+      {/* sparkles */}
+      <Spark {...(animated ? { delay: 400 } : {})} style={[styles.spark, { left: 12 * s, top: 34 * s }]}>
+        <Svg width={12 * s} height={12 * s} viewBox="0 0 12 12">
+          <Path d="M6 0 L7.4 4.6 L12 6 L7.4 7.4 L6 12 L4.6 7.4 L0 6 L4.6 4.6 Z" fill="#B2FF24" />
+        </Svg>
+      </Spark>
+      <Spark {...(animated ? { delay: 900 } : {})} style={[styles.spark, { right: 14 * s, top: 48 * s }]}>
+        <Svg width={8 * s} height={8 * s} viewBox="0 0 12 12">
+          <Path d="M6 0 L7.4 4.6 L12 6 L7.4 7.4 L6 12 L4.6 7.4 L0 6 L4.6 4.6 Z" fill="#B2FF24" />
+        </Svg>
+      </Spark>
+    </View>
   );
 };
+
+const styles = StyleSheet.create({ spark: { position: 'absolute' } });

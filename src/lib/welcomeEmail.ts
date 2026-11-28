@@ -1,4 +1,3 @@
-import { useNotificationStore } from '@/store/notifications';
 
 export function getFirstName(fullName?: string | null): string {
   if (!fullName) return 'there';
@@ -184,20 +183,7 @@ export async function sendWelcomeGreeting(
   const firstName = getFirstName(name);
   const emailHtml = getWelcomeEmailHtml(name, email);
 
-  try {
-    // Record into notification store for in-app history
-    useNotificationStore.getState().addConfirmation({
-      tripId: 'welcome',
-      expenseId: 'welcome_greeting',
-      memberId: 'fairpay_system',
-      memberName: 'Fairpay Team',
-      amount: 0,
-      expenseTitle: `Welcome to Fairpay, ${firstName}! A greeting mail has been prepared for ${email}`,
-    });
-  } catch (e) {
-    console.log('[WelcomeEmail] Failed to record in notification store:', e);
-  }
-
+  void firstName;
   return {
     success: true,
     previewHtml: emailHtml,

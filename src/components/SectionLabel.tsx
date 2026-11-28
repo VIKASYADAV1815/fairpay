@@ -18,7 +18,9 @@ export function SectionLabel({ children, style }: Props) {
 const styles = StyleSheet.create({
   label: {
     ...type.footnote,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: '500',
+    letterSpacing: 0.1,
     marginBottom: space.sm,
     marginLeft: 2,
   },

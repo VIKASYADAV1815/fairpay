@@ -41,84 +41,84 @@ export const space = {
   xxxl: 32,
 } as const;
 
-/** iOS Typography — sizes / lineHeights from SF Pro guide */
+/** iOS Typography — Apple SF Pro hierarchy (Crisp headings, thin airy body) */
 export const type = {
   largeTitle: {
-    fontSize: 34,
-    lineHeight: 41,
-    fontWeight: '700' as const,
-    letterSpacing: -0.8,
+    fontSize: 32,
+    lineHeight: 38,
+    fontWeight: '600' as const, // Heading — crisp, confident
+    letterSpacing: -0.6,
   },
   title1: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '700' as const,
-    letterSpacing: -0.6,
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '600' as const,
+    letterSpacing: -0.5,
   },
   title2: {
     fontSize: 22,
     lineHeight: 28,
-    fontWeight: '700' as const,
+    fontWeight: '600' as const,
     letterSpacing: -0.4,
   },
   title3: {
-    fontSize: 20,
-    lineHeight: 25,
-    fontWeight: '700' as const,
-    letterSpacing: -0.35,
-  },
-  headline: {
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '700' as const,
-    letterSpacing: -0.4,
-  },
-  body: {
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '400' as const,
-    letterSpacing: -0.4,
-  },
-  callout: {
-    fontSize: 16,
-    lineHeight: 21,
-    fontWeight: '600' as const,
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '500' as const,
     letterSpacing: -0.3,
   },
-  subheadline: {
-    fontSize: 15,
-    lineHeight: 20,
+  headline: {
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: '600' as const,
     letterSpacing: -0.2,
   },
+  body: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '300' as const, // Thinner, airy, minimal
+    letterSpacing: -0.15,
+  },
+  callout: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '400' as const,
+    letterSpacing: -0.1,
+  },
+  subheadline: {
+    fontSize: 14.5,
+    lineHeight: 20,
+    fontWeight: '400' as const,
+    letterSpacing: -0.15,
+  },
   footnote: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 18,
-    fontWeight: '500' as const,
-    letterSpacing: -0.08,
+    fontWeight: '400' as const,
+    letterSpacing: -0.05,
   },
   caption1: {
-    fontSize: 12,
+    fontSize: 11.5,
     lineHeight: 16,
-    fontWeight: '500' as const,
+    fontWeight: '300' as const,
     letterSpacing: 0,
   },
   caption2: {
     fontSize: 11,
-    lineHeight: 13,
+    lineHeight: 14,
     fontWeight: '500' as const,
-    letterSpacing: 0.06,
+    letterSpacing: 0.04,
   },
   hero: {
-    fontSize: 52,
-    lineHeight: 58,
-    fontWeight: '700' as const,
-    letterSpacing: -1.6,
+    fontSize: 48,
+    lineHeight: 54,
+    fontWeight: '500' as const,
+    letterSpacing: -1.2,
   },
   heroCents: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '700' as const,
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '300' as const,
     letterSpacing: -0.5,
   },
 };

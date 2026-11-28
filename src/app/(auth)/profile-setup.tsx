@@ -16,7 +16,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useColors, useThemeStore } from '@/store/theme';
 import { useAuthStore } from '@/store/auth';
-import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { FairpayLogo } from '@/components/FairpayLogo';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { PaymentBrandLogo, type BrandType } from '@/components/PaymentBrandLogo';
@@ -72,7 +71,7 @@ export default function ProfileSetupScreen() {
       return;
     }
 
-    const currentUserId = session?.user?.id || user?.id;
+
 
     // Contact resolution
     const finalEmail = (isEmailAuth ? authenticatedEmail : complementaryEmail.trim().toLowerCase()) || null;
@@ -89,79 +88,7 @@ export default function ProfileSetupScreen() {
     setLoading(true);
 
     try {
-      // ── Collision Check in Supabase ─────────────────────────────────
-      if (isSupabaseConfigured() && currentUserId) {
-        // 1. If user supplied a phone number, ensure it isn't claimed by another account
-        if (finalPhone) {
-          const { data: phoneConflict } = await supabase
-            .from('users')
-            .select('id, name, email')
-            .eq('phone_number', finalPhone)
-            .neq('id', currentUserId)
-            .maybeSingle();
-
-          if (phoneConflict) {
-            setLoading(false);
-            Alert.alert(
-              'Account Already Exists',
-              `The phone number ${finalPhone} is already linked to an existing account (${phoneConflict.email || phoneConflict.name || 'Fairpay User'}).\n\nPlease log in using that account to prevent fragmented trips and balances.`,
-              [
-                { text: 'Edit Number', style: 'cancel' },
-                {
-                  text: 'Log In',
-                  onPress: () => router.replace('/login'),
-                },
-              ],
-            );
-            return;
-          }
-        }
-
-        // 2. If user supplied an email, ensure it isn't claimed by another account
-        if (finalEmail) {
-          const { data: emailConflict } = await supabase
-            .from('users')
-            .select('id, name, phone_number')
-            .eq('email', finalEmail)
-            .neq('id', currentUserId)
-            .maybeSingle();
-
-          if (emailConflict) {
-            setLoading(false);
-            Alert.alert(
-              'Account Already Exists',
-              `The email address ${finalEmail} is already linked to an existing Fairpay account.\n\nPlease log in with your email to access all your trips and balances.`,
-              [
-                { text: 'Edit Email', style: 'cancel' },
-                {
-                  text: 'Log In',
-                  onPress: () => router.replace('/login'),
-                },
-              ],
-            );
-            return;
-          }
-        }
-
-        // 3. Upsert into public.users with payment methods
-        const payMethods = handle.trim()
-          ? [{ rail: selectedRail, handle: handle.trim() }]
-          : [];
-
-        const { error: upsertErr } = await supabase.from('users').upsert({
-          id: currentUserId,
-          name: cleanName,
-          email: finalEmail,
-          phone_number: finalPhone,
-          payment_methods: payMethods,
-          updated_at: new Date().toISOString(),
-        });
-
-        if (upsertErr) {
-          console.warn('Profile upsert warning:', upsertErr.message);
-        }
-      }
-
+      // Saved to the server by updateProfile (offline-safe outbox)
       // Update local Zustand store
       const payMethods = handle.trim()
         ? [{ rail: selectedRail, handle: handle.trim() }]
@@ -222,7 +149,7 @@ export default function ProfileSetupScreen() {
           <Pressable onPress={() => router.back()} hitSlop={12} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={22} color={c.textSecondary} />
           </Pressable>
-          <FairpayLogo width={105} />
+          <FairpayLogo width={145} />
           <Pressable onPress={handleSkip} hitSlop={12} style={styles.skipBtn}>
             <Text style={[styles.skipTxt, { color: c.textTertiary }]}>Skip</Text>
           </Pressable>

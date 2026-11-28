@@ -1,3 +1,5 @@
+import { inviteUrl } from '@/lib/links';
+
 /**
  * Invite helpers — local device today; backend mints + resolves later.
  *
@@ -39,9 +41,9 @@ export function parseInvitePayload(raw: string): string | null {
 }
 
 export function inviteDeepLink(code: string) {
-  return `fairpay://join/${code.toUpperCase()}`;
+  return inviteUrl(code);
 }
 
 export function inviteShareMessage(groupName: string, code: string) {
-  return `Join “${groupName}” on Fairpay\nCode: ${code}\n${inviteDeepLink(code)}`;
+  return `Join “${groupName}” on Fairpay so we can split expenses 💚\n\nTap: ${inviteUrl(code)}\nOr enter code: ${code}`;
 }

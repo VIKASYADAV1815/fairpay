@@ -14,7 +14,6 @@ import {
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { supabase } from '@/lib/supabase';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { PaymentBrandLogo } from '@/components/PaymentBrandLogo';
 import { useColors, useThemeStore } from '@/store/theme';
@@ -117,20 +116,6 @@ export default function PaymentSetupScreen() {
         paymentMethods.find((p) => ['upi', 'phonepe', 'gpay', 'paytm'].includes(p.rail))?.handle ||
         paymentMethods[0]?.handle ||
         '';
-
-      // Update in Supabase if logged in with UUID
-      if (user?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id)) {
-        try {
-          await supabase
-            .from('users')
-            .update({
-              payment_methods: paymentMethods,
-            })
-            .eq('id', user.id);
-        } catch {
-          // ignore
-        }
-      }
 
       // Update local store
       updateProfile({ paymentMethods, upiId: primaryUpi });

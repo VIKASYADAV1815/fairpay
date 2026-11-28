@@ -181,6 +181,21 @@ export function PaymentBrandLogo({ brand, size = 32, style }: Props) {
     );
   }
 
+  // ── Revolut ── Official dark circle + white R mark
+  if (normalized.includes('revolut')) {
+    return (
+      <View style={[{ width: size, height: size }, styles.container, style]}>
+        <Svg width={size} height={size} viewBox="0 0 512 512">
+          <Circle cx="256" cy="256" r="256" fill="#191C1F" />
+          <Path
+            d="M336 176c0-44.18-35.82-80-80-80h-96v320h48V288h40l56 128h52l-62-138c24-12 42-42 42-102zm-128 64V144h48c17.67 0 32 14.33 32 32s-14.33 32-32 32h-48v32z"
+            fill="#FFFFFF"
+          />
+        </Svg>
+      </View>
+    );
+  }
+
   // ── Bank / Cash ── Clean bank building icon
   return (
     <View style={[{ width: size, height: size }, styles.container, style]}>

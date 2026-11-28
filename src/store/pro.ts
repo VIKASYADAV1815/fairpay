@@ -3,7 +3,14 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
- * Fairpay Monetization Engine:
+ * Launch plan: everything is free while we grow (no paywall, no fake
+ * checkout). Flip PAYWALL_ENABLED once real store billing (RevenueCat /
+ * Google Play Billing) is wired in.
+ */
+export const PAYWALL_ENABLED = false;
+
+/**
+ * Fairpay Monetization Engine (later):
  * - Trip Pass: ₹49 one-time micro-pass for single trip/group
  * - Fairpay Pro: ₹399/year unlimited for all trips + AI line-item split + GST exports
  */
@@ -37,10 +44,10 @@ export const PRO_FEATURES = [
 export const useProStore = create<ProStore>()(
   persist(
     (set, get) => ({
-      isPro: false,
+      isPro: !PAYWALL_ENABLED,
       unlockedTripIds: [],
       unlockPro: () => set({ isPro: true }),
-      resetPro: () => set({ isPro: false, unlockedTripIds: [] }),
+      resetPro: () => set({ isPro: !PAYWALL_ENABLED, unlockedTripIds: [] }),
       unlockTrip: (tripId: string) =>
         set((s) => ({
           unlockedTripIds: s.unlockedTripIds.includes(tripId)
@@ -48,7 +55,7 @@ export const useProStore = create<ProStore>()(
             : [...s.unlockedTripIds, tripId],
         })),
       isTripUnlocked: (tripId?: string) => {
-        if (get().isPro) return true;
+        if (!PAYWALL_ENABLED || get().isPro) return true;
         if (!tripId) return false;
         return get().unlockedTripIds.includes(tripId);
       },
@@ -56,6 +63,13 @@ export const useProStore = create<ProStore>()(
     {
       name: 'fairpay-pro',
       storage: createJSONStorage(() => AsyncStorage),
+      // never let an old "unlocked by fake checkout" flag matter, and keep
+      // everyone unlocked while the paywall is off
+      merge: (persisted: any, current) => ({
+        ...current,
+        ...(persisted ?? {}),
+        isPro: !PAYWALL_ENABLED || false,
+      }),
     },
   ),
 );

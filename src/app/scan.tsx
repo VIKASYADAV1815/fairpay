@@ -5,8 +5,6 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'ex
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { PrimaryButton } from '@/components/PrimaryButton';
-import { useTripStore } from '@/store/trips';
-import { useAuthStore } from '@/store/auth';
 import { useColors } from '@/store/theme';
 import { parseInvitePayload } from '@/lib/invite';
 import { space, type } from '@/theme/tokens';
@@ -15,8 +13,6 @@ export default function ScanScreen() {
   const insets = useSafeAreaInsets();
   const c = useColors();
   const [permission, requestPermission] = useCameraPermissions();
-  const joinByInviteCodeAsync = useTripStore((s) => s.joinByInviteCodeAsync);
-  const name = useAuthStore((s) => s.name);
   const [scanned, setScanned] = useState(false);
   const lock = useRef(false);
 
@@ -29,28 +25,10 @@ export default function ScanScreen() {
         setScanned(false);
         return;
       }
-      try {
-        const trip = await joinByInviteCodeAsync(code, name || undefined);
-        if (!trip) {
-          Alert.alert('Couldn’t join', 'Group not found. Try the invite code manually.');
-          lock.current = false;
-          setScanned(false);
-          return;
-        }
-        Alert.alert('Joined', `You’re in “${trip.name}”`, [
-          {
-            text: 'Open group',
-            onPress: () =>
-              router.replace({ pathname: '/trip/[id]', params: { id: trip.id } }),
-          },
-        ]);
-      } catch (err: any) {
-        Alert.alert('Couldn’t join', err?.message || 'Try the invite code manually.');
-        lock.current = false;
-        setScanned(false);
-      }
+      // the join screen shows the group and asks "which one is you?"
+      router.replace({ pathname: '/join', params: { code } });
     },
-    [joinByInviteCodeAsync, name],
+    [],
   );
 
   const onBarcodeScanned = (result: BarcodeScanningResult) => {

@@ -1,13 +1,14 @@
-import { Pressable, Text, StyleSheet, type PressableProps } from 'react-native';
+import { Pressable, Text, StyleSheet, type PressableProps, type StyleProp, type TextStyle } from 'react-native';
 import { useColors } from '@/store/theme';
 import { radius, space, type } from '@/theme/tokens';
 
 type Props = PressableProps & {
   label: string;
   variant?: 'black' | 'accent';
+  labelStyle?: StyleProp<TextStyle>;
 };
 
-export function PrimaryButton({ label, disabled, variant = 'black', style, ...rest }: Props) {
+export function PrimaryButton({ label, disabled, variant = 'black', style, labelStyle, ...rest }: Props) {
   const c = useColors();
   const accent = variant === 'accent';
 
@@ -29,6 +30,7 @@ export function PrimaryButton({ label, disabled, variant = 'black', style, ...re
         style={[
           styles.label,
           { color: accent ? c.accentInk : c.bg },
+          labelStyle,
         ]}
       >
         {label}

@@ -19,14 +19,15 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { FadeIn } from '@/components/FadeIn';
 import { FairpayMark } from '@/components/FairpayLogo';
 import { PaymentBrandLogo } from '@/components/PaymentBrandLogo';
+import { BankCardView } from '@/components/BankCardView';
 import { useAuthStore } from '@/store/auth';
 import { useTripStore } from '@/store/trips';
 import { useColors, useThemeStore } from '@/store/theme';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { CURRENCIES, type CurrencyCode } from '@/lib/currency';
-import { PAY_RAILS, type PayRail, type PaymentMethod } from '@/lib/payments';
-import { COUNTRY_CODES, type CountryCode } from '@/lib/countryCodes';
-import { radius, space, type } from '@/theme/tokens';
+import { PAY_RAILS, getPaymentRailsForCountry, type PayRail, type PaymentMethod } from '@/lib/payments';
+import { COUNTRY_CODES, detectDeviceCountry, type CountryCode } from '@/lib/countryCodes';
+import { radius, space } from '@/theme/tokens';
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -47,7 +48,7 @@ export default function ProfileScreen() {
 
   // Parse phone number into country code + local digits
   const getInitialPhoneParts = () => {
-    if (!authPhone) return { country: COUNTRY_CODES[0], number: '' };
+    if (!authPhone) return { country: detectDeviceCountry(), number: '' };
     const matched = COUNTRY_CODES.find((country) => authPhone.startsWith(country.dialCode));
     if (matched) {
       return {
@@ -55,7 +56,7 @@ export default function ProfileScreen() {
         number: authPhone.replace(matched.dialCode, '').replace(/[\s-]/g, ''),
       };
     }
-    return { country: COUNTRY_CODES[0], number: authPhone.replace(/[\s-]/g, '') };
+    return { country: detectDeviceCountry(), number: authPhone.replace(/[\s-]/g, '') };
   };
 
   const initial = getInitialPhoneParts();
@@ -124,41 +125,27 @@ export default function ProfileScreen() {
       name: name.trim(),
       phone: fullPhone,
       avatar,
+      upiId: handle.trim() || undefined,
       preferredCurrency: currency,
       paymentMethods: methods,
     });
 
     if (isSupabaseConfigured() && user?.id) {
-      try {
-        await supabase
-          .from('users')
-          .update({
-            avatar_url: avatar || null,
-            name: name.trim(),
-            phone_number: fullPhone || null,
-            payment_methods: methods,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', user.id);
+      supabase.auth
+        .updateUser({ data: { avatar_url: avatar || null, picture: avatar || null, name: name.trim() } })
+        .catch(() => {});
+    }
 
-        await supabase.auth.updateUser({
-          data: { avatar_url: avatar || null, picture: avatar || null, name: name.trim() },
+    // my own member row in each group (server does the same for every device)
+    trips.forEach((t) => {
+      if (t.myMemberId) {
+        updateMember(t.id, t.myMemberId, {
+          name: name.trim(),
+          avatar,
+          paymentMethods: methods,
         });
-      } catch (err) {
-        console.warn('Profile sync to Supabase error:', err);
       }
-    }
-
-    const prev = authName?.trim().toLowerCase();
-    if (prev) {
-      trips.forEach((t) => {
-        t.members.forEach((m) => {
-          if (m.name.trim().toLowerCase() === prev || (user?.id && m.id === user.id)) {
-            updateMember(t.id, m.id, { name: name.trim(), avatar, paymentMethods: methods });
-          }
-        });
-      });
-    }
+    });
     Alert.alert('Saved', 'Profile and photo updated.');
   };
 
@@ -265,7 +252,7 @@ export default function ProfileScreen() {
                   { backgroundColor: on ? c.accent : c.fillSecondary },
                 ]}
               >
-                <Text style={{ color: on ? c.accentInk : c.text, fontWeight: '700' }}>
+                <Text style={{ color: on ? c.accentInk : c.text, fontWeight: on ? '500' : '400', fontSize: 13.5, letterSpacing: -0.1 }}>
                   {cur.symbol} {cur.code}
                 </Text>
               </Pressable>
@@ -289,7 +276,7 @@ export default function ProfileScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={[styles.chipRow, { paddingVertical: space.xs }]}
         >
-          {PAY_RAILS.map((r) => {
+          {getPaymentRailsForCountry(selectedCountry.code).map((r) => {
             const on = rail === r.rail;
             return (
               <Pressable
@@ -307,7 +294,7 @@ export default function ProfileScreen() {
                 <Text
                   style={[
                     styles.paymentRailLabel,
-                    { color: on ? c.text : c.textSecondary, fontWeight: on ? '700' : '500' },
+                    { color: on ? c.text : c.textSecondary, fontWeight: on ? '500' : '400' },
                   ]}
                 >
                   {r.label}
@@ -332,6 +319,17 @@ export default function ProfileScreen() {
         <Text style={[styles.hintLeft, { color: c.textSecondary }]}>
           {PAY_RAILS.find((r) => r.rail === rail)?.hint}
         </Text>
+
+        {rail === 'other' && (
+          <View style={{ marginTop: space.sm }}>
+            <BankCardView
+              accountName={name || 'YOUR NAME'}
+              accountNumber={handle || '•••• •••• •••• 4928'}
+              bankName={selectedCountry.code === 'IN' ? 'BANK ACCOUNT' : 'DIRECT SETTLEMENT'}
+              ifscOrRouting={selectedCountry.code === 'IN' ? 'IFSC' : 'ROUTING / IBAN'}
+            />
+          </View>
+        )}
 
         <View style={{ marginTop: space.xxl }}>
           <PrimaryButton label="Save profile" variant="accent" onPress={save} />
@@ -427,19 +425,43 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   changeText: {
-    ...type.caption1,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
-  name: { ...type.title2, marginTop: space.sm },
-  hint: { ...type.caption1, marginTop: 4 },
-  hintLeft: { ...type.caption1, marginBottom: space.sm, marginLeft: 4 },
-  label: {
-    ...type.footnote,
+  name: {
+    fontSize: 22,
+    fontWeight: '600',
+    letterSpacing: -0.5,
+    marginTop: space.sm,
+  },
+  hint: {
+    fontSize: 13,
+    fontWeight: '300',
+    letterSpacing: -0.1,
+    marginTop: 4,
+  },
+  hintLeft: {
+    fontSize: 12.5,
+    fontWeight: '300',
+    letterSpacing: -0.1,
     marginBottom: space.sm,
     marginLeft: 4,
   },
-  field: { marginBottom: space.lg, paddingVertical: 4, paddingHorizontal: space.lg },
-  input: { ...type.title3, paddingVertical: space.lg },
+  label: {
+    fontSize: 12.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+    marginBottom: space.sm,
+    marginLeft: 4,
+  },
+  field: { marginBottom: space.lg, paddingVertical: 2, paddingHorizontal: space.lg },
+  input: {
+    fontSize: 15,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+    paddingVertical: space.md,
+  },
   phoneRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -451,13 +473,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    height: 56,
+    height: 52,
     borderRadius: radius.md,
     borderWidth: 1,
     marginBottom: space.lg,
   },
   countryFlag: { fontSize: 20 },
-  countryDial: { ...type.subheadline, fontWeight: '700' },
+  countryDial: {
+    fontSize: 14.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+  },
   phoneInputCard: {
     flex: 1,
   },
@@ -480,11 +506,13 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   paymentRailLabel: {
-    ...type.footnote,
-    fontWeight: '600',
+    fontSize: 13,
+    letterSpacing: -0.1,
   },
   footnote: {
-    ...type.caption1,
+    fontSize: 12,
+    fontWeight: '300',
+    letterSpacing: -0.1,
     textAlign: 'center',
     marginTop: space.md,
   },
@@ -505,7 +533,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: space.lg,
   },
-  modalTitle: { ...type.headline, fontSize: 18 },
+  modalTitle: {
+    fontSize: 19,
+    fontWeight: '600',
+    letterSpacing: -0.4,
+  },
   countryItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -515,6 +547,15 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   countryItemFlag: { fontSize: 22, marginRight: 12 },
-  countryItemName: { flex: 1, ...type.body, fontWeight: '500' },
-  countryItemDial: { ...type.subheadline, fontWeight: '600' },
+  countryItemName: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+  },
+  countryItemDial: {
+    fontSize: 13.5,
+    fontWeight: '400',
+    letterSpacing: -0.1,
+  },
 });

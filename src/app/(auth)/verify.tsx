@@ -14,6 +14,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '@/lib/supabase';
+import { loadProfile, verifyEmailUpgrade } from '@/lib/account';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { FairpayLogo } from '@/components/FairpayLogo';
 import { useColors, useThemeStore } from '@/store/theme';
@@ -25,12 +26,13 @@ export default function VerifyOTPScreen() {
   const c = useColors();
   const darkMode = useThemeStore((s) => s.darkMode);
   const insets = useSafeAreaInsets();
-  const { phone, email, type, isDemo, name } = useLocalSearchParams<{
+  const { phone, email, type, isDemo, name, upiId } = useLocalSearchParams<{
     phone?: string;
     email?: string;
-    type?: 'signup' | 'email' | 'sms';
+    type?: 'signup' | 'email' | 'sms' | 'email_change';
     isDemo?: string;
     name?: string;
+    upiId?: string;
   }>();
 
   const [otp, setOtp] = useState<string[]>(Array(OTP_LENGTH).fill(''));
@@ -53,32 +55,24 @@ export default function VerifyOTPScreen() {
     const { data: authListener } = supabase.auth.onAuthStateChange(async (event, currentSession) => {
       if (currentSession?.user && (event === 'SIGNED_IN' || event === 'USER_UPDATED')) {
         const u = currentSession.user;
+        // guest sessions, or an email change that isn't confirmed yet, aren't a login
+        if (u.is_anonymous) return;
+        if (email && (u.email ?? '').toLowerCase() !== email.trim().toLowerCase()) return;
         const resolvedName =
           name?.trim() ||
           u.user_metadata?.name ||
           u.user_metadata?.full_name ||
           (u.email ? u.email.split('@')[0] : 'User');
 
-        const { data: profile } = await supabase
-          .from('users')
-          .select('*')
-          .eq('id', u.id)
-          .maybeSingle();
-
-        const isProfileComplete = Boolean(
-          profile &&
-          profile.name &&
-          profile.payment_methods &&
-          Array.isArray(profile.payment_methods) &&
-          profile.payment_methods.length > 0
-        );
+        const profile = await loadProfile(u.id);
+        const isProfileComplete = !!profile?.complete;
 
         useAuthStore.getState().setUser({
           id: u.id,
           email: u.email || email || '',
           phone: u.phone || phone,
-          name: resolvedName,
-          paymentMethods: profile?.payment_methods || [],
+          name: profile?.name && profile.name !== 'Friend' ? profile.name : resolvedName,
+          paymentMethods: profile?.paymentMethods || [],
         });
         useAuthStore.getState().setSession(currentSession);
 
@@ -138,45 +132,17 @@ export default function VerifyOTPScreen() {
 
     setLoading(true);
 
-    // Demo Mode Handler
-    if (isDemo === '1') {
-      const expectedDemoCode = '12345678';
-      if (otpCode !== expectedDemoCode) {
-        setLoading(false);
-        Alert.alert('Incorrect Code', `In test mode, enter ${expectedDemoCode} to verify.`);
-        setOtp(Array(OTP_LENGTH).fill(''));
-        inputRefs.current[0]?.focus();
-        return;
-      }
-
-      const userEmail = email || `${phone?.replace(/\D/g, '') || 'user'}@fairpay.local`;
-      const displayName = name?.trim() || (email ? email.split('@')[0] : 'User');
-
-      useAuthStore.getState().setUser({
-        id: `demo_${(email || phone || 'user').replace(/[^a-zA-Z0-9]/g, '')}`,
-        email: userEmail,
-        phone: phone || '',
-        name: displayName,
-      });
-      useAuthStore.getState().updateProfile({ name: displayName, email: userEmail, phone: phone || '' });
-      useAuthStore.getState().setShowWelcomeModal(false);
-      setLoading(false);
-
-      if (type !== 'signup') {
-        useAuthStore.getState().setOnboardingDone(true);
-        router.replace('/');
-      } else {
-        router.replace('/(auth)/profile-setup');
-      }
-      return;
-    }
-
     // Real Supabase Auth
     try {
       let verifiedUser: any = null;
       let session: any = null;
 
-      if (email) {
+      if (email && type === 'email_change') {
+        // guest → saved account: same user id, groups are kept
+        const res = await verifyEmailUpgrade(email, otpCode);
+        verifiedUser = res.user;
+        session = res.session;
+      } else if (email) {
         const primaryType = type === 'signup' ? 'signup' : 'email';
         let res = await supabase.auth.verifyOtp({
           email: email.trim().toLowerCase(),
@@ -210,40 +176,38 @@ export default function VerifyOTPScreen() {
       }
 
       if (verifiedUser) {
-        const { data: profile } = await supabase
-          .from('users')
-          .select('*')
-          .eq('id', verifiedUser.id)
-          .maybeSingle();
+        const profile = await loadProfile(verifiedUser.id);
 
         const resolvedName =
           name?.trim() ||
-          profile?.name ||
+          (profile?.name !== 'Friend' ? profile?.name : undefined) ||
           verifiedUser.user_metadata?.name ||
           (email ? email.split('@')[0] : 'User');
 
-        const isProfileComplete = Boolean(
-          profile &&
-          profile.name &&
-          profile.payment_methods &&
-          Array.isArray(profile.payment_methods) &&
-          profile.payment_methods.length > 0
-        );
+        const isProfileComplete = !!profile?.complete;
+
+        const finalUpi = upiId?.trim() || verifiedUser.user_metadata?.upi_id || '';
+        const initialPaymentMethods = finalUpi
+          ? [{ rail: 'upi' as const, handle: finalUpi }]
+          : (profile?.paymentMethods || []);
 
         useAuthStore.getState().setUser({
           id: verifiedUser.id,
           email: verifiedUser.email || email || '',
           phone: verifiedUser.phone || phone,
           name: resolvedName,
-          paymentMethods: profile?.payment_methods || [],
+          upiId: finalUpi || undefined,
+          paymentMethods: initialPaymentMethods,
         });
         useAuthStore.getState().setSession(session);
         useAuthStore.getState().updateProfile({
           name: resolvedName,
           email: verifiedUser.email || email || '',
           phone: verifiedUser.phone || phone || '',
-          paymentMethods: profile?.payment_methods || [],
+          upiId: finalUpi || undefined,
+          paymentMethods: initialPaymentMethods,
         });
+
 
         if (isProfileComplete && type !== 'signup') {
           // Existing user login: bypass onboarding & do NOT show welcome modal
@@ -264,28 +228,7 @@ export default function VerifyOTPScreen() {
         error?.message?.includes('Network request failed');
 
       if (isNetwork) {
-        Alert.alert('Connection Error', 'Could not reach Supabase. Continue in offline demo mode?', [
-          { text: 'Retry', style: 'cancel' },
-          {
-            text: 'Continue in Demo',
-            onPress: () => {
-              const displayName = name?.trim() || (email ? email.split('@')[0] : 'User');
-              useAuthStore.getState().setUser({
-                id: 'demo_user_local',
-                email: email || 'user@fairpay.local',
-                phone: phone || '',
-                name: displayName,
-              });
-              useAuthStore.getState().setShowWelcomeModal(false);
-              if (type !== 'signup') {
-                useAuthStore.getState().setOnboardingDone(true);
-                router.replace('/');
-              } else {
-                router.replace('/(auth)/profile-setup');
-              }
-            },
-          },
-        ]);
+        Alert.alert('No connection', 'Check your internet and try again.');
       } else {
         Alert.alert(
           'Verification Failed',
@@ -305,15 +248,10 @@ export default function VerifyOTPScreen() {
     setLoading(true);
 
     try {
-      if (isDemo === '1') {
-        Alert.alert('Demo Code', 'Your test verification code is 12345678');
-        setResendTimer(60);
-        setOtp(Array(OTP_LENGTH).fill(''));
-        inputRefs.current[0]?.focus();
-        return;
-      }
-
-      if (email) {
+      if (email && type === 'email_change') {
+        const { error } = await supabase.auth.resend({ type: 'email_change', email: email.trim().toLowerCase() });
+        if (error) throw error;
+      } else if (email) {
         const { error } = await supabase.auth.signInWithOtp({
           email: email.trim().toLowerCase(),
         });
@@ -349,7 +287,7 @@ export default function VerifyOTPScreen() {
         <Pressable onPress={() => router.back()} hitSlop={14} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={22} color={c.textSecondary} />
         </Pressable>
-        <FairpayLogo width={105} />
+        <FairpayLogo width={145} />
         <View style={{ width: 36 }} />
       </View>
 
